@@ -1,0 +1,75 @@
+# paperparse
+
+논문 PDF를 AI가 싸게 읽을 수 있는 Markdown으로 바꾼다. arXiv 논문은 arXiv HTML(LaTeXML)에서 원본 LaTeX 수식을 그대로 가져오고, 그 밖의 PDF는 로컬 MinerU(RTX 4060 8GB)로 읽은 뒤 검사·재처리한다. 도구 선택 근거는 [bench/RESULTS.md](bench/RESULTS.md).
+
+## 사용
+
+```bash
+.envs/base/Scripts/paperparse <PDF | PDF 폴더 | arXiv ID/URL>... -o out/
+  --source auto|arxiv|pdf   # auto(기본): arXiv HTML 먼저, 안 되면 MinerU
+  --no-fix                  # 검사·경고만 하고 재처리는 하지 않는다
+  --ocr-mode auto|txt|ocr   # MinerU OCR 모드(기본 auto)
+```
+
+논문마다 `out/<slug>/`에 다음을 쓴다.
+
+| 파일 | 내용 |
+|---|---|
+| `paper.md` | 본문. 머리말(제목, 출처, 쪽 수, 경고 수), 쪽마다 `<!-- p.N -->`, 수식은 `$…$`/`$$…$$`(식 번호는 `\tag{n}`), 병합 셀이 있는 표는 속성을 걷은 HTML |
+| `references.md` | 참고문헌. 본문에는 안내 한 줄만 남는다 |
+| `images/` | 그림·차트(MinerU 경로). arXiv 경로는 arxiv.org 이미지 주소를 링크한다 |
+| `meta.json` | 경로, 토큰 수, 쪽별 글자층 대조 점수, 찾은 문제·수정·경고 |
+| `structured_content.json` | MinerU 블록과 위치(MinerU 경로). 원문 좌표를 찾을 때 쓴다 |
+
+## 동작
+
+1. **arXiv HTML**: 입력이 arXiv ID/URL이거나, PDF의 파일 이름 또는 첫 쪽 옆면 도장(`arXiv:… [cs.CV]`)에 ID가 있으면 `arxiv.org/html/<id>`를 받는다(캐시, 요청 사이 3초). 수식은 LaTeXML이 남긴 원본 LaTeX(`alttext`)와 식 번호, 표는 LaTeX 원본 구조, 참고문헌은 따로 모은다. LaTeXML 오류가 20개를 넘거나 PDF 글자층 낱말 회수율이 0.8 미만이면 버리고 2로 간다.
+2. **MinerU**: 남은 PDF를 `mineru-kit parse --tier standard -f zip` 한 번에 넣고(모델 적재 1회), `structured_content.json`에서 Markdown을 만든다. 쪽 번호·머리글·바닥글·arXiv 도장·출판사 표지(IOP)는 버린다.
+3. **검사와 재처리**(MinerU 경로)
+   - 표 셀이 글자층의 겹친 글자로 깨졌다(`33××33,, 6644`): 그 쪽만 `--ocr-mode ocr`로 다시 돌려 위치가 맞는 표 블록으로 바꾼다.
+   - VLM 반복 환각(같은 단위 8번 이상, 수식은 20번): 다른 모드 블록으로 바꾸고, 그것도 반복하면 반복 구간을 한 번으로 줄인다.
+   - 쪽의 글자층 대조(회수율·정밀도 0.6 미만): 글자층으로 읽은 쪽(txt)만 OCR 모드 쪽과 비교해 나으면 바꾼다. 스캔본은 글자층이 OCR 결과라 기준이 못 되므로 경고만 남긴다.
+
+## 검증 (2026-11-27, 9편 120쪽)
+
+비교에 쓴 8편([bench/samples.yaml](bench/samples.yaml))과 arXiv 2611.22461v1을 한 번에 넣었다. 전체 124초(arXiv HTML은 캐시), GPU 최고 7.9GB(바탕화면 사용분 포함).
+
+| 논문 | 경로 | 본문 토큰 | 참고문헌 토큰 | MinerU 원출력 대비 본문 | 비고 |
+|---|---|---:|---:|---:|---|
+| VAE (arXiv) | arXiv HTML | 15,326 | 824 | −5.2% | |
+| ResNet (arXiv) | arXiv HTML | 15,634 | 2,122 | −8.5% | 표 1이 원본 그대로(MinerU auto는 깨짐) |
+| 2611.22461v1 | arXiv HTML | 17,899 | 1,793 | — | ID만 입력 |
+| FHM (IOP) | MinerU | 14,487 | 1,488 | −9.8% | IOP 표지 제거 |
+| GAA (IEEE) | MinerU | 15,360 | 2,261 | −10.4% | |
+| SAR ADC (IEEE) | MinerU | 18,659 | 2,085 | −8.3% | |
+| Shockley 1–12쪽(스캔) | MinerU | 7,336 | 0 | −4.4% | 9쪽(전면 그래프) 글자층 대조 경고 |
+| Haverlag 1991 | MinerU | 9,354 | 1,230 | −11.1% | |
+| 한국어 보고서 | MinerU | 7,243 | 294 | −1.6% | |
+
+- 출력 속 수식 1,840개가 모두 KaTeX로 렌더된다.
+- `--source pdf`로 ResNet을 MinerU에 넣으면 5쪽 표 1의 깨진 셀 11개를 찾아 OCR 모드 블록으로 바꾼다(`[3×3,64; 3×3,64]×2`가 LaTeX 배열로 나온다).
+- 토큰은 tiktoken o200k_base 기준(Claude 토크나이저의 대용).
+
+## 설치 (Windows 11, RTX 4060)
+
+```bash
+# 파이프라인(이 패키지)
+uv venv .envs/base --python 3.12
+uv pip install -p .envs/base/Scripts/python.exe -e . pytest
+# MinerU(별도 환경). PyPI의 torch는 CPU판이라 CUDA판을 먼저 깐다.
+uv venv .envs/mineru --python 3.12
+uv pip install -p .envs/mineru/Scripts/python.exe torch==2.12.1 torchvision==0.27.1 --index-url https://download.pytorch.org/whl/cu130
+uv pip install -p .envs/mineru/Scripts/python.exe "mineru[all]" "triton-windows<3.8"
+.envs/mineru/Scripts/python scripts/patch_lmdeploy.py     # Windows int32 버그 한 줄 수정
+.envs/mineru/Scripts/mineru-kit models download --tier standard -s huggingface
+```
+
+pandoc이 PATH에 있어야 한다(arXiv HTML 변환). mineru-kit 위치는 `--mineru` 또는 `PAPERPARSE_MINERU`로 바꿀 수 있다. uv 캐시는 `D:/workspace/.uv-cache`(하드링크)를 쓴다.
+
+테스트: `.envs/base/Scripts/python -m pytest`
+
+## 한계
+
+- arXiv ID는 입력, 파일 이름, 첫 쪽 도장에서만 찾는다. 출판사판 PDF는 arXiv에 같은 논문이 있어도 MinerU로 간다.
+- arXiv HTML 경로의 그림은 내려받지 않고 arxiv.org 주소로 링크한다.
+- 재처리는 표 깨짐·반복·글자층 대조만 본다. 수식 오인식은 잡지 못한다(비교에서 손 정답 20개 중 19개 정확).
