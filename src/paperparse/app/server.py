@@ -119,7 +119,8 @@ def tool_state() -> dict:
 
 def formats() -> list[dict]:
     out = []
-    for n in names("exporter"):
+    order = list(pipeline.DEFAULT_FORMATS)
+    for n in sorted(names("exporter"), key=lambda n: (order.index(n) if n in order else len(order), n)):
         e = exporter(n)
         fb = FORMAT_FALLBACK.get(n, (n, None, ""))
         out.append({"name": n, "label": getattr(e, "label", None) or fb[0],
@@ -171,6 +172,8 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
         resp = await call_next(request)
         if request.url.path.startswith("/api/"):
             resp.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/static/") and "/vendor/" not in request.url.path:
+            resp.headers.setdefault("Cache-Control", "no-cache")  # 앱 파일은 매번 확인(바뀐 판을 바로 쓰게)
         return resp
 
     # 도움 ------------------------------------------------------------------

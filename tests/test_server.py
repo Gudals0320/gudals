@@ -58,6 +58,12 @@ def test_health_formats_index(home):
         eps = c.get("/api").json()["endpoints"]
         assert "POST /api/jobs" in eps and "GET /api/jobs/{jid}/events" in eps
         assert c.get("/").status_code == 200 and "text/html" in c.get("/").headers["content-type"]
+        # 화면 파일과 오프라인용 라이브러리(빌드 없음, ES 모듈은 JavaScript 형식으로 내야 브라우저가 읽는다)
+        for path in ("/static/app.js", "/static/vendor/pdfjs/pdf.min.mjs", "/static/vendor/pdfjs/pdf.worker.min.mjs",
+                     "/static/vendor/katex/katex.mjs", "/static/vendor/marked/marked.esm.js"):
+            r = c.get(path)
+            assert r.status_code == 200 and "javascript" in r.headers["content-type"], path
+        assert c.get("/static/vendor/katex/katex.min.css").headers["content-type"].startswith("text/css")
 
 
 def test_create_job_validation(home, tmp_path):
