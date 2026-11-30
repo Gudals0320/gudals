@@ -6,6 +6,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
+from . import gpu
 from .errors import MinerUFailed
 
 MinerUError = MinerUFailed  # 예전 이름
@@ -40,7 +41,9 @@ def run(pdfs: list[Path], outdir: Path, *, exe: Path | None = None, tier: str = 
         cmd += ["-p", pages]
     env = os.environ | {"MINERU_TELEMETRY_DISABLED": "1", "PYTHONUTF8": "1", "TRITON_DEFAULT_FP_FUSION": "1",
                         "HF_HUB_DISABLE_TELEMETRY": "1"}
-    with open(outdir / log_name, "w", encoding="utf-8", errors="replace") as fh:
+    # GPU는 한 프로세스만: 서버 대기열과 CLI가 같은 잠금 파일(<PAPERPARSE_HOME>/gpu.lock)을 기다린다
+    with gpu.lock(f"mineru {', '.join(stems)[:200]}"), \
+            open(outdir / log_name, "w", encoding="utf-8", errors="replace") as fh:
         try:
             rc = subprocess.run(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env).returncode
         except FileNotFoundError as e:

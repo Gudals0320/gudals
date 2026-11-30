@@ -4,6 +4,12 @@ import zipfile
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _paperparse_home(tmp_path_factory, monkeypatch):
+    """시험이 저장소의 library/(GPU 잠금, 서재)를 건드리지 않게."""
+    monkeypatch.setenv("PAPERPARSE_HOME", str(tmp_path_factory.mktemp("pphome")))
+
+
 def block(t, content="", **kw):
     return {"type": t, "content": content, "bbox": kw.pop("bbox", [0.1, 0.5, 0.9, 0.6]), **kw}
 
