@@ -1,0 +1,30 @@
+# 벤치마크 표본. 원본 PDF는 제자리에서 읽기만 한다(복사하지 않음).
+# golden: D:/workspace/scholar/eval/golden 의 정답(식, 절 제목 등)을 채점에 다시 쓴다.
+papers:
+  - id: vae-2013
+    pdf: D:/legacy/Scholar/1312.6114v11.pdf
+    latex: D:/legacy/Scholar/arXiv-1312.6114v11.tar.gz
+    kind: arXiv, 수식 중심
+  - id: resnet-2015
+    pdf: D:/legacy/Scholar/1512.03385v1.pdf
+    latex: D:/legacy/Scholar/arXiv-1512.03385v1.tar.gz
+    kind: arXiv, 2단, 표 많음
+  - id: fhm-harmonic-2017
+    pdf: D:/legacy/Scholar/2016_Kim_Nonlinear_circuit_analysis_of_harmonic_currents.pdf
+    kind: IOP 저널, 수식 60개
+  - id: gaa-forksheet-2024
+    pdf: D:/legacy/Scholar/Exploring_GAA-Nanosheet_Forksheet_and_GAAForksheet_Architectures_A_TCAD-DTCO_Study_at_90_nm_and_120-nm_Cell_Height.pdf
+    kind: IEEE 2단, 그림 많음
+  - id: sar-adc-2024
+    pdf: D:/legacy/Scholar/Systematic_Equation-Based_Design_of_a_10-Bit_500-MS_s_Single-Channel_SAR_A_D_Converter_With_2-GHz_Resolution_Bandwidth.pdf
+    kind: IEEE 회로, 수식으로 전개
+  - id: shockley-pn-1949
+    pdf: D:/legacy/Scholar/The_theory_of_p-n_junctions_in_semiconductors_and_p-n_junction_transistors.pdf
+    pages: 1-12
+    kind: 1949 스캔본(Acrobat OCR 글자층)
+  - id: haverlag-1991
+    pdf: D:/workspace/hyu/plasma-ic-pbl/work/v6/r1/1991_Haverlag_negative_ion_CF4_photodetachment_JAP.pdf
+    kind: 1991 저널(스캔 여부 확인)
+  - id: ko-report-2026
+    pdf: ${PAPERPARSE_KO_REPORT}   # 로컬 한국어 LaTeX 보고서(공개하지 않는 파일, 환경 변수로 경로를 준다)
+    kind: 한국어 LaTeX 보고서
