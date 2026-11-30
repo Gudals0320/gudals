@@ -1,0 +1,12 @@
+{
+  "url": "https://www.sciencedirect.com/science/article/pii/S0092867418301545",
+  "status": 403,
+  "title": "ScienceDirect",
+  "chain": [
+    "https://auth.elsevier.com/ShibAuth/institutionLogin?entityID=https://idp.hanyang.ac.kr/entity&appReturnURL=https://www.sciencedirect.com/science/article/pii/S0092867418301545",
+    "https://login.openathens.net/saml/2/sso/hanyang.ac.kr/o/81385324/c/oafed?SAMLRequest=***&RelayState=***",
+    "https://auth.elsevier.com/ShibAuth/deliverInstCredentials",
+    "https://www.sciencedirect.com/science/article/pii/S0092867418301545"
+  ],
+  "text": "There was a problem providing the content you requested\n\nPlease contact our support team for more information and provide the details below.\n\nReference number: 0000000000000000\nIP Address: 192.0.2.1\nUser Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36\nTimestamp: 2026-11-30 00:00:00 UTC\nCPE00001\nAbout ScienceDirect\nRemote access\nContact and support\nTerms and conditions\nPrivacy policy\nCookie settings"
+}

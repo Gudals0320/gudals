@@ -1,0 +1,10 @@
+{
+  "url": "https://www.nature.com/articles/nature14539",
+  "status": 200,
+  "title": "Deep learning | Nature",
+  "chain": [
+    "https://login.openathens.net/saml/2/sso/hanyang.ac.kr/o/81385324/c/oafed?SAMLRequest=***&RelayState=***",
+    "https://www.nature.com/articles/nature14539"
+  ],
+  "text": "Skip to main content\n\nView all journals\nSearch\nLog in\nExplore content\nAbout the journal\nPublish with us\nSubscribe\nReview Article\nPublished: 27 May 2015\nDeep learning\nYann LeCun, Yoshua Bengio & Geoffrey Hinton\n\nNature volume 521, pages 436–444 (2015)\n\nYou have full access to this article via Hanyang University.\n\nDownload PDF\nAbstract\nDeep learning allows computational models that are composed of multiple processing layers to learn representations of data with multiple levels of abstraction."
+}

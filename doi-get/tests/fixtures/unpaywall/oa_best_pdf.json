@@ -1,0 +1,75 @@
+{
+  "doi": "10.5555/oa-best",
+  "doi_url": "https://doi.org/10.5555/oa-best",
+  "title": "Example Article",
+  "genre": "journal-article",
+  "is_paratext": false,
+  "published_date": "2020-01-15",
+  "year": 2020,
+  "journal_name": "Example Journal",
+  "journal_issns": "1234-5678",
+  "journal_issn_l": "1234-5678",
+  "journal_is_oa": false,
+  "journal_is_in_doaj": false,
+  "publisher": "Example Publisher",
+  "is_oa": true,
+  "oa_status": "gold",
+  "has_repository_copy": false,
+  "best_oa_location": {
+    "url": "https://example.org/articles/oa-best.pdf",
+    "url_for_pdf": "https://example.org/articles/oa-best.pdf",
+    "url_for_landing_page": "https://example.org/articles/oa-best",
+    "evidence": "open (via page says license)",
+    "license": "cc-by",
+    "version": "publishedVersion",
+    "host_type": "publisher",
+    "is_best": true,
+    "pmh_id": null,
+    "endpoint_id": null,
+    "repository_institution": null,
+    "oa_date": "2020-01-15",
+    "updated": "2026-01-01T00:00:00.000000"
+  },
+  "first_oa_location": {
+    "url": "https://example.org/articles/oa-best.pdf",
+    "url_for_pdf": "https://example.org/articles/oa-best.pdf",
+    "url_for_landing_page": "https://example.org/articles/oa-best",
+    "evidence": "open (via page says license)",
+    "license": "cc-by",
+    "version": "publishedVersion",
+    "host_type": "publisher",
+    "is_best": true,
+    "pmh_id": null,
+    "endpoint_id": null,
+    "repository_institution": null,
+    "oa_date": "2020-01-15",
+    "updated": "2026-01-01T00:00:00.000000"
+  },
+  "oa_locations": [
+    {
+      "url": "https://example.org/articles/oa-best.pdf",
+      "url_for_pdf": "https://example.org/articles/oa-best.pdf",
+      "url_for_landing_page": "https://example.org/articles/oa-best",
+      "evidence": "open (via page says license)",
+      "license": "cc-by",
+      "version": "publishedVersion",
+      "host_type": "publisher",
+      "is_best": true,
+      "pmh_id": null,
+      "endpoint_id": null,
+      "repository_institution": null,
+      "oa_date": "2020-01-15",
+      "updated": "2026-01-01T00:00:00.000000"
+    }
+  ],
+  "oa_locations_embargoed": [],
+  "updated": "2026-01-01T00:00:00.000000",
+  "data_standard": 2,
+  "z_authors": [
+    {
+      "given": "A.",
+      "family": "Author",
+      "sequence": "first"
+    }
+  ]
+}

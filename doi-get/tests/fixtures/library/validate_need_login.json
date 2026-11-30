@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "code": "error.authentication.needLogin",
+  "message": "로그인이 필요합니다."
+}

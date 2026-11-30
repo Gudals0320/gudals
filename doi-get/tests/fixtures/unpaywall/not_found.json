@@ -1,0 +1,5 @@
+{
+  "HTTP_status_code": 404,
+  "error": true,
+  "message": "'10.5555/missing' is an invalid doi. See https://doi.org/10.5555/missing"
+}

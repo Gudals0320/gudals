@@ -1,0 +1,25 @@
+# 한양대학교 서울캠퍼스 백남학술정보관
+campus = "seoul"
+name = "한양대학교 백남학술정보관"
+
+[library]
+# Pyxis 도서관 API. 두 캠퍼스가 같은 API·계정을 쓴다
+kind = "pyxis"
+api_base = "https://lib.hanyang.ac.kr/pyxis-api"
+login_path = "/api/login"
+validate_path = "/api/validate"
+token_header = "pyxis-auth-token"
+
+[openathens]
+# oa-auth 경로의 {homepage_id}에 homepage_id가 들어간다
+oa_auth_path = "/{homepage_id}/api/oa-auth"
+homepage_id = 1
+branch_id = 3
+return_url_type = "PAIKNAM_PROXY"
+redirector = "https://go.openathens.net/redirector/hanyang.ac.kr?url={url}"
+
+[pages]
+# 학외접속 화면을 알아보는 문구(제목·보이는 글, 대소문자 무시)와 주소 앞부분
+not_found = ["OpenAthens: 404"]
+login = ["OpenAthens: Sign in", "Sign in with your institution"]
+login_urls = ["https://login.openathens.net/", "https://my.openathens.net/"]

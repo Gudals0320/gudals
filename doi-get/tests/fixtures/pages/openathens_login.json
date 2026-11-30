@@ -1,0 +1,10 @@
+{
+  "url": "https://login.openathens.net/auth/hanyang.ac.kr/o/81385324?t=***",
+  "status": 200,
+  "title": "OpenAthens: Sign in",
+  "chain": [
+    "https://go.openathens.net/redirector/hanyang.ac.kr?url=https%3A%2F%2Fwww.nature.com%2Farticles%2Fnature14539",
+    "https://login.openathens.net/auth/hanyang.ac.kr/o/81385324?t=***"
+  ],
+  "text": "Sign in\nHanyang University\nUsername\nPassword\nSign in"
+}

@@ -1,0 +1,11 @@
+{
+  "url": "https://ieeexplore.ieee.org/document/726791",
+  "status": 200,
+  "title": "Gradient-based learning applied to document recognition | IEEE Journals & Magazine | IEEE Xplore",
+  "chain": [
+    "https://ieeexplore.ieee.org/servlet/wayf.jsp?entityId=https://idp.hanyang.ac.kr/entity&url=https://ieeexplore.ieee.org/document/726791",
+    "https://login.openathens.net/saml/2/sso/hanyang.ac.kr/o/81385324/c/oafed?SAMLRequest=***&RelayState=***",
+    "https://ieeexplore.ieee.org/document/726791"
+  ],
+  "text": "IEEE Xplore\nAccess provided by: Hanyang University\nSign Out\nJournals & Magazines > Proceedings of the IEEE > Volume: 86 Issue: 11\nGradient-based learning applied to document recognition\nPublisher: IEEE\nCite This\nPDF\nY. Lecun; L. Bottou; Y. Bengio; P. Haffner\nAbstract:\nMultilayer neural networks trained with the back-propagation algorithm constitute the best example of a successful gradient based learning technique."
+}

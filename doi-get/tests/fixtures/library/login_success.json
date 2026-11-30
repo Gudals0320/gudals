@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "code": "success.loggedIn",
+  "message": "로그인되었습니다.",
+  "data": {
+    "accessToken": "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    "name": "홍길동",
+    "memberNo": "0000000000",
+    "isPortalLogin": false
+  }
+}

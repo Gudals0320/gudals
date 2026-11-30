@@ -1,0 +1,9 @@
+{
+  "url": "https://ieeexplore.ieee.org/servlet/wayf.jsp?entityId=https://idp.hanyang.ac.kr/entity&url=http://ieeexplore.ieee.org/document/726791/",
+  "status": 418,
+  "title": "IEEE Xplore - Unable to Load Page",
+  "chain": [
+    "https://ieeexplore.ieee.org/servlet/wayf.jsp?entityId=https://idp.hanyang.ac.kr/entity&url=http://ieeexplore.ieee.org/document/726791/"
+  ],
+  "text": "IEEE.org\nIEEE Xplore\nIEEE-SA\nIEEE Spectrum\nMore Sites\nUnusual Traffic Detected (Error 418)\n\n\n\nIEEE Xplore has detected an unusual request pattern. To protect site performance, this action has been restricted.\n\n\n\n\nIf you require high-volume access to IEEE content, please request an IEEE API key.\n\n\n\n\nIf you have questions or believe you received this in error, please contact us.\n\n\n\n\n\nYour support ID is: 0000000000000000000\n"
+}

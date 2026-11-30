@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "code": "success.retrieved",
+  "message": "조회되었습니다.",
+  "data": {
+    "statusCode": "200",
+    "data": {
+      "sessionInitiatorUrl": "https://login.openathens.net/account/sso?t=EXAMPLE-ONE-TIME-TOKEN-0123456789"
+    }
+  }
+}

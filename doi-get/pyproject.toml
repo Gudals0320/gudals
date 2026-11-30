@@ -1,0 +1,62 @@
+[project]
+name = "doi-get"
+dynamic = ["version"]
+description = "DOI 하나로 한양대 기관 인증을 거쳐 논문 PDF에 닿는 명령줄 도구"
+readme = "README.md"
+requires-python = ">=3.11"
+keywords = ["doi", "pdf", "openathens", "hanyang", "library", "cli", "unpaywall"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: Korean",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "httpx>=0.29.0",
+    "keyring>=25.7.0",
+    "playwright>=1.65.2",
+]
+
+[project.scripts]
+doi-get = "doi_get.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/doi_get/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/doi_get"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/doi_get", "tests", "README.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: 실제 네트워크를 쓰는 시험(기본 실행에서 뺀다)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 자격증명·세션·받은 파일은 리포에 두지 않는다
+.env
+.env.*
+*.cookies
+cookies*.json
+storage_state*.json
+session/
+downloads/
+*.pdf
+
+# 도구
+.atrium/records/
+.claude/settings.local.json

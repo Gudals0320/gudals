@@ -1,0 +1,9 @@
+{
+  "url": "https://go.openathens.net/redirector/hanyang.ac.kr?url=https%3A%2F%2Fexample.org%2Farticle%2F1",
+  "status": 404,
+  "title": "OpenAthens: 404",
+  "chain": [
+    "https://go.openathens.net/redirector/hanyang.ac.kr?url=https%3A%2F%2Fexample.org%2Farticle%2F1"
+  ],
+  "text": "404\nThe page you requested could not be found.\nOpenAthens"
+}

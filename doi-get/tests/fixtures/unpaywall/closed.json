@@ -1,0 +1,31 @@
+{
+  "doi": "10.5555/closed",
+  "doi_url": "https://doi.org/10.5555/closed",
+  "title": "Example Article",
+  "genre": "journal-article",
+  "is_paratext": false,
+  "published_date": "2020-01-15",
+  "year": 2020,
+  "journal_name": "Example Journal",
+  "journal_issns": "1234-5678",
+  "journal_issn_l": "1234-5678",
+  "journal_is_oa": false,
+  "journal_is_in_doaj": false,
+  "publisher": "Example Publisher",
+  "is_oa": false,
+  "oa_status": "closed",
+  "has_repository_copy": false,
+  "best_oa_location": null,
+  "first_oa_location": null,
+  "oa_locations": [],
+  "oa_locations_embargoed": [],
+  "updated": "2026-01-01T00:00:00.000000",
+  "data_standard": 2,
+  "z_authors": [
+    {
+      "given": "A.",
+      "family": "Author",
+      "sequence": "first"
+    }
+  ]
+}

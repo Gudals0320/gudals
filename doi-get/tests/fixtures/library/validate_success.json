@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "code": "success.loggedIn",
+  "message": "로그인되어 있습니다.",
+  "data": {
+    "name": "홍길동",
+    "memberNo": "0000000000"
+  }
+}
