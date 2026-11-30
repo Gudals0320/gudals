@@ -1,36 +1,55 @@
 ---
 name: parse-cli
-description: 논문·문서(PDF, arXiv ID/URL, DOCX/PPTX/XLSX, 그림, LaTeX)를 parse-cli로 Markdown으로 바꿔 읽는다. 사용자가 논문을 읽어 달라·요약해 달라·특정 절이나 쪽을 보여 달라·수식이나 참고문헌을 뽑아 달라·TeX/BibTeX/DOCX로 바꿔 달라고 할 때 쓴다. Use when asked to read, summarize, quote or convert a paper or document file.
+description: 논문·문서 PDF를 Markdown으로 바꿔 오래 보존하고 싸게 다시 읽게 한다. 사용자가 md로 저장·변환·일괄 변환을 요청하면 바로 실행하고(PDF 폴더 일괄 처리 포함), 같은 PDF를 거듭 읽거나 오래 두고 쓸 자료로 보이면 변환을 먼저 제안한다. 한 번 훑고 끝날 PDF에는 쓰지 않는다. Use to convert/archive PDFs as Markdown on request, batch-convert PDF folders, or to suggest archiving a paper that will be read repeatedly.
 ---
 
-# parse-cli로 논문 읽기
+# parse-cli: 오래 둘 논문을 Markdown으로
 
-PDF를 직접 Read로 열지 말고 `parse-cli`를 쓴다. 결과는 공유 서재에 캐시되므로 같은 입력을 다시 부르면 바로 나온다.
+PDF를 Markdown으로 바꾸면 서재에 남아 다음부터는 절·쪽 단위로 싸게 읽을 수 있다. 대신 arXiv가 아닌 PDF는 로컬 GPU로 쪽당 1~3초가 든다. 그래서 **오래 두고 다시 읽을 자료에만** 쓴다.
 
-## 먼저 확인
+## 언제 무엇을 하나
 
-`parse-cli version`이 실패하면 설치돼 있지 않다. 사용자에게 아래 중 하나를 안내하고 멈춘다(직접 설치하지 않는다).
-
-- gudals 저장소를 받아 둔 Windows PC: `parser/README.md`의 "설치" 절대로 `.envs/base`를 만든 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File parser/scripts/install_cli.ps1`
-- 그 밖: `uv tool install "git+https://github.com/Gudals0320/gudals#subdirectory=parser"` (arXiv 입력은 바로 된다. arXiv가 아닌 PDF는 로컬 GPU의 MinerU가 필요하다 → `parse-cli doctor`)
-
-## 흔한 동작
-
-| 목표 | 명령 |
+| 상황 | 할 일 |
 |---|---|
-| 논문 읽기 | `parse-cli read paper.pdf` (Markdown은 stdout, 진행은 stderr) |
-| arXiv 논문 | `parse-cli read 1512.03385` (정확한 LaTeX 수식, GPU 없음. PDF보다 낫다) |
-| 토큰 아끼기 | `parse-cli read X --toc`로 목차를 보고 `--section "Method"`나 `--pages 3-4` |
-| 길이 제한 | `parse-cli read X --max-tokens 8000` (마지막 줄이 이어 읽는 법을 알려 준다) |
-| 참고문헌 | `parse-cli read X --with-refs` |
-| 파일로 | `parse-cli convert X --to tex,bib -o out/` (md tex typ html docx chunks bib assets json all) |
-| 믿을 만한가 | `parse-cli status X` (판정, 경고, 약한 쪽) |
-| 여러 논문에서 찾기 | `parse-cli search "query"` |
+| 사용자가 "md로 저장", "Markdown으로 변환", "이 폴더 PDF 다 바꿔"처럼 요청 | 묻지 않고 실행한다(아래 "실행") |
+| 한 번 보고 끝날 PDF(질문 하나, 훑어보기, 서지 확인) | 평소처럼 Read로 읽는다. 변환을 제안하지 않는다 |
+| 아래 "보존 신호"가 하나라도 있음 | 변환을 **한 번 제안**한다. 실행은 사용자가 받아들인 뒤 |
+| 이미 변환한 문서(`parse-cli library list -k <제목>`에 있음) | PDF 대신 `parse-cli read <doc>`로 읽는다. 다시 변환하지 않는다 |
 
-- 긴 논문은 먼저 `--toc`로 구조를 보고 필요한 절만 읽는다.
-- arXiv에 있는 논문이면 PDF보다 arXiv ID를 넣는다.
-- DOI만 있고 arXiv에 없으면 먼저 doi-get 스킬로 PDF를 받은 뒤 그 파일을 `parse-cli read`에 넣는다.
-- arXiv가 아닌 PDF는 로컬 GPU로 쪽당 1~3초 걸리고 한 번에 하나씩 돈다. 예상 시간이 먼저 찍히니 긴 변환은 사용자에게 알린다.
-- 모든 명령은 `--json`을 받는다. 오류는 `{"ok": false, "error": {"code", "message", "hint"}}`이고 hint가 다음 할 일이다.
-- 종료 코드: 0 성공, 1 일부 실패, 2 사용법·입력 오류, 3 도구 없음(`parse-cli doctor`), 4 GPU·서버 대기 시간 초과(작업은 남아 있다), 5 내부 오류.
-- 자세한 것: `parse-cli help`, `parse-cli guide`, `parse-cli help --json`.
+### 보존 신호
+- 이 대화에서 같은 PDF를 두 번째로 연다. 또는 같은 논문의 다른 절·쪽을 오가며 읽는다.
+- 사용자가 그 논문을 계속 쓸 것을 내비친다: 리뷰·서베이·발표 준비, 인용, "나중에 또 볼", 구현의 근거, 연구 주제의 핵심 논문.
+- 길거나(30쪽 넘음) 수식·표가 핵심이라 Read로는 품질이나 토큰이 아깝다.
+- 프로젝트 폴더에 PDF가 여러 편 쌓여 있고 그것을 바탕으로 일한다 → 폴더째 일괄 변환을 제안한다.
+- doi-get 스킬로 받은 논문을 사용자가 깊이 다루려 한다.
+
+### 제안하는 법
+한 줄로, 비용과 얻는 것을 함께 말한다. 예: "이 논문을 Markdown으로 저장해 둘까요? arXiv 논문이라 몇 초면 되고, 이후엔 절 단위로 바로 다시 읽을 수 있어요." (GPU 경로면 "약 N분", N = 쪽 수 × 2초 ÷ 60) 한 대화에서 같은 자료로 두 번 묻지 않고, 거절하면 Read로 계속한다.
+
+## 실행
+
+먼저 `parse-cli version`. 실패하면 설치 안내([reference.md](reference.md) "설치")를 전하고 Read로 계속한다.
+
+**한 편**
+```
+parse-cli convert <PDF|arXiv ID> -o <저장 폴더>
+```
+- 저장 폴더: 사용자가 정한 곳 > 원본 PDF 옆 `md/`. 결과는 `<저장 폴더>/<slug>/paper.md`(+ references.md, images/)에 복사되고 서재에도 남는다. 끝나면 paper.md 경로를 알린다.
+- arXiv 논문이면 PDF 대신 arXiv ID를 넣는다(정확한 수식, GPU 없음, 몇 초).
+- 다른 형식이 필요하면 `--to tex,bib,docx` 등을 더한다.
+
+**일괄(PDF 여러 편, 폴더)**
+1. 대상을 세고 쪽 수 합으로 시간을 어림해 먼저 알린다(쪽당 1~3초, arXiv로 잡히는 것은 몇 초). 수십 편 이상이거나 1시간을 넘으면 범위를 확인받는다.
+2. **한 번의 `convert`에 모두 넘긴다**(폴더 경로나 파일 여러 개). MinerU 모델을 한 번만 띄운다. 따로따로 부르지 않는다.
+   ```
+   parse-cli convert <폴더 또는 파일들> -o <저장 폴더> --json -q
+   ```
+3. 오래 걸리므로 백그라운드로 돌리고, 그동안 다른 일을 한다. GPU는 한 번에 한 작업이다.
+4. 끝나면 결과를 표로 보고한다: 성공 수, 실패한 파일과 `error.hint`, 판정이 `check`인 문서(`parse-cli status <doc>`의 reasons). 종료 코드 1은 일부만 실패했다는 뜻이고 나머지는 쓸 수 있다.
+
+## 변환한 뒤 읽기
+- `parse-cli read <doc> --toc`로 목차를 보고 `--section "Method"`·`--pages 3-4`로 필요한 부분만 읽는다.
+- 여러 문서에 걸친 질문은 `parse-cli search "질의"`.
+- 수치·수식을 인용하기 전에 `parse-cli status <doc>`의 판정을 본다. `ok`면 그대로 믿고, `check`면 그 쪽만 원본을 확인한다.
+
+명령·종료 코드·오류는 [reference.md](reference.md).
