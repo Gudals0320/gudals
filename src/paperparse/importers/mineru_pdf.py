@@ -18,7 +18,7 @@ from ..core.document import Asset, Block, Document, Meta, Page, Reference, Span
 from ..core.registry import register
 from ..core.tables import grid
 from ..errors import MinerUOutputInvalid
-from ..util import join_continued, slim_html
+from ..util import join_continued, plain_title, slim_html
 
 FURNITURE_TYPES = {"header": "header", "footer": "footer", "page_number": "page_number", "aside_text": "aside"}
 _ROMAN = re.compile(r"[ivxlcdm]{1,8}", re.I)
@@ -209,7 +209,7 @@ class _Builder:
             if t == "doc_title":
                 self.put(self.block("title", inline(c), page=pno, bbox=bbox, level=1), "title")
                 if not self.doc.meta.title:
-                    self.doc.meta.title = inline(c)
+                    self.doc.meta.title = plain_title(inline(c)) or None
             elif t == "paragraph_title":
                 level = min(6, max(2, int(b.get("level") or 2)))
                 self.put(self.block("heading", inline(c), page=pno, bbox=bbox, level=level), "title")

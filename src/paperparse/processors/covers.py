@@ -6,6 +6,7 @@ import re
 
 from ..core.document import Document
 from ..core.registry import register
+from ..util import plain_title
 
 COVER_MARKERS = (("to cite this article", "you may also like"), ("to cite this article", "view the article online"))
 # AIP Publishing(Phys. Plasmas, J. Appl. Phys., Rev. Sci. Instrum., APL …) 내려받기 표지
@@ -51,5 +52,5 @@ def drop_covers(doc: Document, ctx=None) -> Document:
             t = next((b.content for b in doc.blocks if b.type == "title" and b.content), None)
             if t is None:
                 t = next((b.content for b in doc.blocks if b.type == "heading" and b.content), None)
-            doc.meta.title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t).strip() if t else doc.meta.title
+            doc.meta.title = plain_title(t) if t else doc.meta.title
     return doc

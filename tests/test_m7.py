@@ -322,6 +322,16 @@ def test_aip_cover_page_dropped_and_title_fixed():
     assert doc.meta.title == "The sheath effect on the floating harmonic method"
 
 
+def test_titles_are_plain_text():
+    from paperparse.importers.mineru_pdf import from_structured
+    from paperparse.util import plain_title
+
+    assert plain_title("**교란을 최소화하는 진단 방안**") == "교란을 최소화하는 진단 방안"
+    assert plain_title("[A *b* title](http://x) with H<sub>2</sub>") == "A *b* title with H2"
+    doc = from_structured({"pages": [{"page_idx": 0, "blocks": [block("doc_title", "**Bold Slide Title**")]}]})
+    assert doc.meta.title == "Bold Slide Title"
+
+
 def test_non_cover_first_page_kept():
     from paperparse.processors.covers import is_cover_text
 
