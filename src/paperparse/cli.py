@@ -13,10 +13,14 @@ from .errors import PaperparseError
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="paperparse", description="논문 PDF → AI가 읽기 싼 Markdown",
                                  epilog="웹앱: paperparse serve [--host 127.0.0.1] [--port 8765] [--open]")
-    ap.add_argument("inputs", nargs="*", help="PDF 파일, PDF가 든 폴더, arXiv ID 또는 URL")
+    ap.add_argument("inputs", nargs="*", help="PDF 파일, PDF가 든 폴더, arXiv ID 또는 URL, DOCX·PPTX·XLSX, 그림(PNG·JPG·TIFF·WebP), "
+                                              "LaTeX 원본(.tex, 원본 폴더, zip, tar.gz). 목록: --list-inputs")
     ap.add_argument("-o", "--out", type=Path, help="출력 폴더(논문마다 하위 폴더)")
-    ap.add_argument("--source", choices=["auto", "arxiv", "pdf"], default="auto",
-                    help="auto: arXiv HTML을 먼저 시도하고 안 되면 PDF / arxiv: arXiv HTML만 / pdf: 항상 MinerU")
+    ap.add_argument("--source", choices=["auto", "arxiv", "latex", "pdf"], default="auto",
+                    help="auto: arXiv HTML → arXiv LaTeX 원본 → PDF / arxiv: arXiv HTML만 / latex: arXiv LaTeX 원본만 / "
+                         "pdf: 항상 MinerU")
+    ap.add_argument("--no-arxiv-latex", action="store_true",
+                    help="auto에서 arXiv LaTeX 원본(e-print)을 건너뛴다(HTML이 안 되면 바로 MinerU)")
     ap.add_argument("--no-fix", action="store_true", help="문제 쪽 재처리를 하지 않는다(검사와 경고만)")
     ap.add_argument("--ocr-mode", choices=["auto", "txt", "ocr"], default="auto", help="MinerU OCR 모드")
     ap.add_argument("--mineru", type=Path, help="mineru-kit 실행 파일(기본: .envs/mineru 또는 PAPERPARSE_MINERU)")
@@ -29,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--export-option", action="append", default=[], metavar="NAME.KEY=VALUE",
                     help="출력기 옵션(여러 번), 값은 JSON 또는 글자. 예: latex.body_only=true, json_chunks.max_tokens=800")
     ap.add_argument("--list-formats", action="store_true", help="출력기와 설명, 필요한 도구가 있는지를 보이고 끝낸다")
+    ap.add_argument("--list-inputs", action="store_true", help="입력기(받는 입력 종류·확장자)와 설명을 보이고 끝낸다")
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 stdout에 찍는다(진행 글은 stderr)")
     return ap
 
@@ -79,6 +84,19 @@ def _list_formats(as_json: bool) -> int:
     return 0
 
 
+def _list_inputs(as_json: bool) -> int:
+    from .core.registry import importer_info, input_extensions
+
+    info = importer_info()
+    if as_json:
+        print(json.dumps({"ok": True, "importers": info, "extensions": input_extensions()}, ensure_ascii=False, indent=1))
+        return 0
+    for e in info:
+        mark = "ok" if e["available"] else "없음: " + ", ".join(e["missing_tools"])
+        print(f"{e['name']:14} {e['label']:18} {' '.join(e['extensions']):34} [{mark}]  {e['description']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for s in (sys.stdout, sys.stderr):
         try:
@@ -94,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.list_formats:
         return _list_formats(a.json)
+    if a.list_inputs:
+        return _list_inputs(a.json)
     if a.out is None:
         ap.error("-o/--out이 필요하다")
     try:
@@ -101,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         ap.error(str(e))
     if not a.inputs and not a.from_mineru_zip:
-        ap.error("입력(PDF, 폴더, arXiv ID/URL) 또는 --from-mineru-zip이 필요하다")
+        ap.error("입력(PDF, 폴더, arXiv ID/URL, 문서·그림·LaTeX) 또는 --from-mineru-zip이 필요하다")
     if a.inputs and a.from_mineru_zip:
         ap.error("--from-mineru-zip은 inputs와 함께 쓰지 않는다")
     if a.pdf and not a.from_mineru_zip:
@@ -112,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         if ev["level"] == "info" and ev["message"]:
             print(ev["message"], file=log)
 
-    opts = pipeline.Options(source=a.source, fix=not a.no_fix, ocr_mode=a.ocr_mode, mineru_exe=a.mineru,
+    opts = pipeline.Options(source=a.source, arxiv_latex=not a.no_arxiv_latex, fix=not a.no_fix, ocr_mode=a.ocr_mode, mineru_exe=a.mineru,
                             cache=a.cache, formats=tuple(f.strip() for f in a.formats.split(",") if f.strip()),
                             export_options=export_options or None)
     try:

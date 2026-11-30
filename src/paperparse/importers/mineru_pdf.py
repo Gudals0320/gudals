@@ -203,7 +203,10 @@ def from_structured(sc: dict, *, zip_path: Path | None = None, pdf: Path | None 
     return doc
 
 
-@register("importer")
+@register("importer", label="PDF(MinerU)", kinds=("pdf", "pdf_dir", "mineru_zip"), extensions=[".pdf", ".zip"], tools=[],
+          requires=["mineru"],
+          description="PDF를 로컬 MinerU(standard)로 읽고 검사·재처리한다. MinerU 결과 zip이면 GPU 없이 다시 만든다",
+          when="Default for PDFs without arXiv HTML/LaTeX; layout, tables and math via local GPU.")
 class MinerUPdf:
     """MinerU zip(+ 원문 PDF) → Document."""
 

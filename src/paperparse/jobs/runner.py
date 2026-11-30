@@ -4,6 +4,7 @@
   {"kind": "pdf", "value": PDF 경로, "name": 보여 줄 이름}
   {"kind": "arxiv", "value": arXiv ID 또는 URL}
   {"kind": "mineru_zip", "value": MinerU zip 경로, "pdf": 원문 PDF 경로(없어도 됨)}  GPU 없이 다시 만든다
+  {"kind": "office" | "image" | "latex", "value": 파일(LaTeX는 폴더도) 경로, "name": 보여 줄 이름}
 작업 선택(options): formats, source, fix, ocr_mode(pipeline.Options와 같다), fetch_pdf(arXiv 경로의 원문 PDF를 받아 둔다, 기본 참).
 
 문서 폴더: 출력기 결과 + meta.json + source/original.pdf(원문) + source/mineru.zip(MinerU 결과, 다시 만들기용).
@@ -15,11 +16,14 @@ import shutil
 from pathlib import Path
 
 from .. import arxiv, pipeline
+from ..core.registry import detect_input
+from ..errors import PaperparseError
 from ..util import slugify
 from .queue import JobContext
 from .store import new_id
 
-PIPELINE_OPTIONS = ("source", "fix", "ocr_mode", "formats", "mineru_exe")
+PIPELINE_OPTIONS = ("source", "fix", "ocr_mode", "formats", "mineru_exe", "arxiv_latex")
+PLAIN_KINDS = ("pdf", "arxiv", "office", "image", "latex")  # pipeline.run이 받는 입력 종류
 JOB_OPTIONS = PIPELINE_OPTIONS + ("fetch_pdf",)
 
 
@@ -32,6 +36,7 @@ def make_options(opts: dict, home: Path) -> pipeline.Options:
         o.formats = tuple(f.strip() for f in o.formats.split(",") if f.strip())
     o.formats = tuple(o.formats) or pipeline.DEFAULT_FORMATS
     o.fix = bool(o.fix)
+    o.arxiv_latex = bool(o.arxiv_latex)
     if o.mineru_exe:
         o.mineru_exe = Path(o.mineru_exe)
     return o.validate()
@@ -67,6 +72,8 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
     pdf = Path(dmeta["pdf"]) if dmeta.get("pdf") else None
     if pdf is None and r.input.lower().endswith(".pdf"):
         pdf = Path(r.input)
+    if zip_path is None and r.sources.get("mineru_zip"):
+        zip_path = Path(r.sources["mineru_zip"])
     if zip_path is None and r.route == "mineru" and pdf is not None:
         zip_path = out / ".work" / "mineru" / f"{pdf.stem}.zip"
     if (pdf is None or not pdf.exists()) and r.arxiv_id and opts.get("fetch_pdf", True):
@@ -78,7 +85,15 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
             pdf = None
     sdir = src / "source"
     sdir.mkdir(parents=True, exist_ok=True)
-    source = {"input": r.input, "arxiv_id": r.arxiv_id, "pdf": None, "mineru_zip": None}
+    source: dict = {"input": r.input, "arxiv_id": r.arxiv_id, "pdf": None, "mineru_zip": None}
+    if r.input_kind in ("office", "image", "latex"):
+        source["input_kind"] = r.input_kind
+        orig = Path(r.sources.get("original") or "")
+        if orig.is_file():  # 받은 파일 사본(처음부터 다시 돌리기용). LaTeX 폴더는 남기지 않는다
+            low = orig.name.lower()
+            suf = next((s for s in (".tar.gz",) if low.endswith(s)), orig.suffix.lower())
+            shutil.copy2(orig, sdir / f"original{suf}")
+            source["original"] = f"source/original{suf}"
     if pdf is not None and pdf.exists():
         shutil.copy2(pdf, sdir / "original.pdf")
         source["pdf"] = "source/original.pdf"
@@ -92,6 +107,17 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
                 a["path"] = str(final / "source" / "mineru.zip")
         docjson.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     outputs = {k: _rel(v, src) for k, v in r.outputs.items()}
+    if final.exists() and not source.get("original"):  # 다시 만들기: 앞 문서가 남긴 원본 사본을 이어받는다
+        for old in sorted((final / "source").glob("original.*")):
+            if old.name == "original.pdf":
+                continue
+            shutil.copy2(old, sdir / old.name)
+            source["original"] = f"source/{old.name}"
+            try:
+                source["input_kind"] = detect_input(str(sdir / old.name)).kind
+            except PaperparseError:
+                pass
+            break
     if final.exists():
         shutil.rmtree(final)
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -114,7 +140,7 @@ def run_job(job: dict, ctx: JobContext) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     inputs = job["inputs"]
     pairs: list[tuple[pipeline.DocResult, Path | None]] = []
-    plain = [i for i in inputs if i["kind"] in ("pdf", "arxiv")]
+    plain = [i for i in inputs if i["kind"] in PLAIN_KINDS]
     if plain:
         pairs += [(r, None) for r in pipeline.run([i["value"] for i in plain], out, options, progress=ctx.emit)]
     used = {r.slug for r, _ in pairs}

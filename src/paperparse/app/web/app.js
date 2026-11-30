@@ -95,26 +95,41 @@ async function loadFormats() {
   return state.formats;
 }
 
+// 받는 입력(GET /api/inputs의 확장자). 서버가 답하지 않으면 PDF·zip만
+let inputsCache = null;
+async function loadInputs() {
+  if (!inputsCache) {
+    try { inputsCache = await api('/api/inputs'); } catch { inputsCache = { accept: ['.pdf', '.zip'], importers: [] }; }
+  }
+  return inputsCache;
+}
+const FTYPE = [[/\.pdf$/i, 'pdf', 'PDF'], [/\.zip$/i, 'zip', 'ZIP'], [/\.docx$/i, 'doc', 'DOCX'], [/\.pptx$/i, 'doc', 'PPTX'],
+  [/\.xlsx$/i, 'doc', 'XLSX'], [/\.(png|jpe?g|tiff?|webp|bmp|gif)$/i, 'img', 'IMG'], [/\.(tex|ltx|latex)$/i, 'tex', 'TEX'],
+  [/\.(tar\.gz|tgz|tar|gz)$/i, 'tex', 'TGZ']];
+function ftype(name) { return (FTYPE.find(([re]) => re.test(name)) || [null, 'pdf', '?']).slice(1); }
+
 const SOURCE_HELP = {
-  auto: '자동: arXiv 논문이면 arXiv HTML(원본 LaTeX 수식)을 먼저 쓰고, 안 되면 PDF를 MinerU로 읽습니다.',
+  auto: '자동: arXiv 논문이면 arXiv HTML(원본 LaTeX 수식)을 먼저 쓰고, 안 되면 arXiv LaTeX 원본, 그다음 PDF를 MinerU로 읽습니다.',
   arxiv: 'arXiv HTML만: HTML이 없으면 실패로 남깁니다(GPU를 쓰지 않음).',
+  latex: 'arXiv LaTeX 원본만: 저자가 올린 LaTeX를 pandoc으로 바꿉니다(GPU를 쓰지 않음). 없으면 실패로 남깁니다.',
   pdf: 'PDF만: 항상 MinerU(GPU)로 PDF를 읽습니다. 원문 위치(쪽·좌표)가 필요할 때.',
 };
 
 async function homeView() {
   const files = [];
-  const fmt = await loadFormats();
+  const [fmt, inp] = await Promise.all([loadFormats(), loadInputs()]);
+  const accept = inp.accept || ['.pdf', '.zip'];
   const saved = state.settings.home_options || {};
   const chosen = new Set(saved.formats || fmt.default);
 
   const list = h('ul', { class: 'file-list' });
-  const input = h('input', { type: 'file', accept: '.pdf,.zip,application/pdf', multiple: true, hidden: true,
+  const input = h('input', { type: 'file', accept: accept.join(','), multiple: true, hidden: true,
     onchange: () => { addFiles(input.files); input.value = ''; } });
   const drop = h('div', { class: 'drop', tabindex: '0', role: 'button', 'aria-label': 'PDF 파일 고르기',
     onclick: () => input.click(), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } } },
     h('div', { class: 'drop-icon', html: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>' }),
     h('div', { class: 'drop-title' }, 'PDF를 여기에 끌어다 놓거나 눌러서 고르세요'),
-    h('div', { class: 'drop-sub' }, '여러 개를 한 번에 넣을 수 있습니다 · MinerU 결과 zip도 받습니다(GPU 없이 다시 만들기)'), input);
+    h('div', { class: 'drop-sub' }, '여러 개를 한 번에 넣을 수 있습니다 · Word·PowerPoint·Excel, 그림(스캔·사진), LaTeX 원본(.tex·zip·tar.gz), MinerU 결과 zip도 받습니다'), input);
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
   drop.addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
@@ -124,8 +139,9 @@ async function homeView() {
 
   function addFiles(fl) {
     for (const f of fl) {
-      const ok = /\.(pdf|zip)$/i.test(f.name);
-      if (!ok) { toast(f.name + ': PDF나 zip이 아니라 뺐습니다', 'warn'); continue; }
+      const low = f.name.toLowerCase();
+      const ok = accept.some((ext) => low.endsWith(ext));
+      if (!ok) { toast(f.name + ': 받지 않는 형식이라 뺐습니다 (' + accept.join(' ') + ')', 'warn'); continue; }
       if (files.some((x) => x.name === f.name && x.size === f.size)) continue;
       files.push(f);
     }
@@ -134,7 +150,7 @@ async function homeView() {
   function refresh() {
     list.textContent = '';
     files.forEach((f, i) => list.append(h('li', {},
-      h('span', { class: 'ftype ' + (/\.zip$/i.test(f.name) ? 'zip' : 'pdf') }, /\.zip$/i.test(f.name) ? 'ZIP' : 'PDF'),
+      h('span', { class: 'ftype ' + ftype(f.name)[0] }, ftype(f.name)[1]),
       h('span', { class: 'fname', title: f.name }, f.name),
       h('span', { class: 'fsize' }, (f.size / 1048576).toFixed(1) + ' MB'),
       h('button', { class: 'icon-btn', title: '빼기', 'aria-label': f.name + ' 빼기', onclick: () => { files.splice(i, 1); refresh(); } }, '×'))));
@@ -151,8 +167,8 @@ async function homeView() {
     h('span', { class: 'cc-body' }, h('span', { class: 'cc-title' }, f.label, f.extension ? h('span', { class: 'ext' }, f.extension) : null),
       f.description ? h('span', { class: 'cc-desc' }, f.description) : null)));
 
-  const sourceSel = h('select', { name: 'source' }, ['auto', 'arxiv', 'pdf'].map((v) =>
-    h('option', { value: v, selected: (saved.source || 'auto') === v }, { auto: '자동 (arXiv HTML 먼저)', arxiv: 'arXiv HTML만', pdf: 'PDF만 (MinerU)' }[v])));
+  const sourceSel = h('select', { name: 'source' }, ['auto', 'arxiv', 'latex', 'pdf'].map((v) =>
+    h('option', { value: v, selected: (saved.source || 'auto') === v }, { auto: '자동 (arXiv HTML 먼저)', arxiv: 'arXiv HTML만', latex: 'arXiv LaTeX 원본만', pdf: 'PDF만 (MinerU)' }[v])));
   const sourceHelp = h('div', { class: 'help' }, SOURCE_HELP[sourceSel.value]);
   sourceSel.addEventListener('change', () => { sourceHelp.textContent = SOURCE_HELP[sourceSel.value]; });
   const ocrSel = h('select', { name: 'ocr_mode' }, ['auto', 'txt', 'ocr'].map((v) =>
@@ -216,7 +232,7 @@ function jobTitle(job) {
 }
 
 function inputKind(i) {
-  return { pdf: 'PDF', arxiv: 'arXiv', mineru_zip: 'MinerU zip' }[i.kind] || i.kind;
+  return { pdf: 'PDF', arxiv: 'arXiv', mineru_zip: 'MinerU zip', office: 'Office', image: '그림', latex: 'LaTeX' }[i.kind] || i.kind;
 }
 
 function jobCard(job) {

@@ -11,6 +11,7 @@ options({이름: {"type", "default", "description"}})를 둔다. exporter_info()
 from __future__ import annotations
 
 import importlib
+import re
 import shutil
 import zipfile
 from dataclasses import dataclass
@@ -92,6 +93,40 @@ def exporter_info(name: str | None = None) -> list[dict]:
     return out
 
 
+def importer_info(name: str | None = None) -> list[dict]:
+    """입력기 목록과 설명(받는 입력 종류 kinds, 확장자, 꼭 필요한 외부 도구, MinerU가 필요한지). JSON으로 옮길 수 있다."""
+    out = []
+    for n in ([name] if name else names("importer")):
+        m = meta("importer", n)
+        obj = get("importer", n)
+        tools = list(m.get("tools", []))
+        found = {t: tool_path(t) for t in tools}
+        out.append({
+            "name": n,
+            "label": m.get("label", n),
+            "kinds": list(m.get("kinds", getattr(obj, "kinds", ()))),
+            "extensions": list(m.get("extensions", [])),
+            "description": m.get("description", ""),
+            "when": m.get("when", ""),
+            "tools": tools,
+            "requires": list(m.get("requires", [])),
+            "tools_found": found,
+            "missing_tools": [t for t in tools if not found[t]],
+            "available": all(found[t] for t in tools),
+        })
+    return out
+
+
+def input_extensions() -> list[str]:
+    """받는 파일 확장자(입력기 메타데이터에서, 겹침 없이 차례대로)."""
+    seen: list[str] = []
+    for info in importer_info():
+        for e in info["extensions"]:
+            if e not in seen:
+                seen.append(e)
+    return seen
+
+
 def importer(name: str):
     return get("importer", name)
 
@@ -104,9 +139,17 @@ def exporter(name: str):
     return get("exporter", name)
 
 
+OFFICE_EXTS = (".docx", ".pptx", ".xlsx")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp", ".gif")
+TEX_EXTS = (".tex", ".ltx", ".latex")
+# 입력 종류 → 그 입력을 Document로 만드는 입력기
+KIND_IMPORTER = {"pdf": "mineru_pdf", "pdf_dir": "mineru_pdf", "mineru_zip": "mineru_pdf", "arxiv": "arxiv_html",
+                 "arxiv_html": "arxiv_html", "office": "mineru_office", "image": "image", "latex": "latex_source"}
+
+
 @dataclass
 class InputSpec:
-    """판별한 입력 하나. kind: pdf | pdf_dir | arxiv | mineru_zip | arxiv_html"""
+    """판별한 입력 하나. kind: pdf | pdf_dir | arxiv | mineru_zip | arxiv_html | office | image | latex"""
 
     kind: str
     raw: str
@@ -118,27 +161,46 @@ def detect_input(raw: str) -> InputSpec:
     """입력 문자열의 형식을 판별한다. 알 수 없으면 InputNotFound(경로 꼴인데 없음) 또는 UnsupportedInput."""
     from ..arxiv import parse_id
 
+    from .. import texsource
+
     p = Path(raw)
     if p.exists():
         if p.is_dir():
+            if not any(p.glob("*.pdf")) and texsource.has_main_tex(p):
+                return InputSpec("latex", raw, p)
             return InputSpec("pdf_dir", raw, p)
         suf = p.suffix.lower()
+        name = p.name.lower()
         if suf == ".pdf":
             return InputSpec("pdf", raw, p)
         if suf == ".zip":
             try:
                 with zipfile.ZipFile(p) as zf:
-                    if "structured_content.json" in zf.namelist():
-                        return InputSpec("mineru_zip", raw, p)
+                    names_ = zf.namelist()
             except zipfile.BadZipFile:
-                pass
-            raise UnsupportedInput(f"MinerU 결과 zip이 아니다(structured_content.json 없음): {raw}", input=raw)
+                names_ = []
+            if "structured_content.json" in names_:
+                return InputSpec("mineru_zip", raw, p)
+            if any(n.lower().endswith(TEX_EXTS) for n in names_):
+                return InputSpec("latex", raw, p)
+            raise UnsupportedInput(f"MinerU 결과 zip도 LaTeX 묶음도 아니다(structured_content.json·.tex 없음): {raw}",
+                                   input=raw)
+        if suf in OFFICE_EXTS:
+            return InputSpec("office", raw, p)
+        if suf in IMAGE_EXTS:
+            return InputSpec("image", raw, p)
+        if suf in TEX_EXTS:
+            return InputSpec("latex", raw, p)
+        if texsource.archive_name(name):
+            if texsource.is_latex_archive(p):
+                return InputSpec("latex", raw, p, parse_id(re.sub(r"^arxiv-", "", p.name.split(".tar")[0].removesuffix(".tgz").removesuffix(".gz"), flags=re.I)))
+            raise UnsupportedInput(f"LaTeX가 든 묶음이 아니다: {raw}", input=raw)
         if suf in (".html", ".htm"):
             return InputSpec("arxiv_html", raw, p, parse_id(p.stem.replace("_", "/")))
-        raise UnsupportedInput(f"지원하지 않는 파일 형식: {raw}", input=raw)
+        raise UnsupportedInput(f"지원하지 않는 파일 형식: {raw} (받는 것: {', '.join(input_extensions())})", input=raw)
     aid = parse_id(raw)
     if aid:
         return InputSpec("arxiv", raw, None, aid)
     if p.suffix or "/" in raw or "\\" in raw:
         raise InputNotFound(f"입력 파일이 없다: {raw}", input=raw)
-    raise UnsupportedInput(f"입력을 알 수 없다(PDF 경로, 폴더, arXiv ID/URL이 아님): {raw}", input=raw)
+    raise UnsupportedInput(f"입력을 알 수 없다(PDF·문서·그림·LaTeX 경로, 폴더, arXiv ID/URL이 아님): {raw}", input=raw)

@@ -94,7 +94,10 @@ def from_converted(conv: latexml.Converted, arxiv_id: str, *, input: str | None 
     return doc
 
 
-@register("importer")
+@register("importer", label="arXiv HTML", kinds=("arxiv", "arxiv_html"), extensions=[".html", ".htm"],
+          tools=["pandoc"],
+          description="arXiv HTML(LaTeXML)에서 원본 LaTeX 수식·식 번호·표를 가져온다. arXiv ID/URL이면 먼저 쓴다",
+          when="Preferred for arXiv papers (ID, URL or arXiv PDF): exact LaTeX math, no GPU.")
 class ArxivHtml:
     """arXiv HTML(LaTeXML) → Document. convert 결과(오류 수 등)는 meta.tools.latexml에."""
 

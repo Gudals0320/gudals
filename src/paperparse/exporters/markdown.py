@@ -74,6 +74,10 @@ def source_line(doc: Document) -> str:
     m = doc.meta
     if m.route == "arxiv-html":
         return f"arXiv {m.arxiv_id} (arXiv HTML/LaTeXML)"
+    if m.route == "latex":
+        pv = m.tools.get("pandoc", {}).get("version", "?")
+        what = f"arXiv {m.arxiv_id} e-print" if m.arxiv_id else Path(m.input or "").name
+        return f"{what} (LaTeX 원본, pandoc {pv})"
     mi = m.tools.get("mineru", {})
     name = Path(m.pdf).name if m.pdf else Path(m.input or "").name
     return f"{name} (MinerU {mi.get('version', '?')} {mi.get('tier', '')}, {mi.get('parse_mode', '')})"
@@ -85,7 +89,8 @@ def front_matter(doc: Document) -> str:
         lines.append("title: " + json.dumps(doc.meta.title, ensure_ascii=False))
     lines.append(f"source: {source_line(doc)}")
     if doc.meta.pages and doc.meta.route != "arxiv-html":
-        lines.append(f"pages: {doc.meta.pages}")
+        unit = {"slide": "slides", "sheet": "sheets"}.get(doc.meta.extra.get("page_unit"), "pages")
+        lines.append(f"{unit}: {doc.meta.pages}")
     if doc.references:
         lines.append(f"references: references.md ({len(doc.references)})")
     if doc.warnings:

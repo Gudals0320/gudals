@@ -7,4 +7,6 @@ from . import covers, references, repair  # noqa: F401
 DEFAULT_CHAINS = {
     "mineru": ["covers", "repair", "references"],
     "arxiv-html": ["references"],
+    "latex": ["references"],
+    "mineru-office": ["references"],
 }
