@@ -415,6 +415,23 @@ def test_cli_takes_its_doc_as_soon_as_the_app_publishes_it(tmp_path):
     lib.close()
 
 
+# QA: citations between publisher PDFs -----------------------------------------------------------
+
+def test_reference_doi_from_link_and_doc_doi_without_markdown():
+    from paperparse.core.document import Block, Reference
+    from paperparse.importers.mineru_pdf import ref_text
+    from paperparse.library import refs as R
+
+    r = Reference(ref_text("3<sub>M</sub>. H. Lee, S. H. Jang, and C. W. Chung, [J. Appl. Phys.]"
+                           "(http://dx.doi.org/10.1063/1.2204352) 101(3), 033305 (2007)."))
+    assert r.text.startswith("[3] M. H. Lee") and R.reference_keys(r)["doi"] == "10.1063/1.2204352"
+    assert ref_text("25<sub>M</sub>.-H. Lee, X") == "[25] M.-H. Lee, X"
+    doc = Document(blocks=[Block("paragraph", "Cite as: Rev. Sci. Instrum. 92, 053511 (2021); doi: 10.1063/5.0044115**",
+                                 page=1)])
+    assert R.document_keys(doc)["doi"] == "10.1063/5.0044115"
+    assert R.norm_doi("https://doi.org/10.1063/1.2204352**") == "10.1063/1.2204352"
+
+
 # A6: LaTeXML leftovers -------------------------------------------------------------------------
 
 def test_latexml_drops_error_spans_and_lone_macros():

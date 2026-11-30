@@ -93,13 +93,16 @@ def block_rows(doc: Document) -> list[tuple]:
     return rows
 
 
+KEYS_VERSION = 2  # 열쇠 뽑는 규칙(refs.py)이 바뀌면 올린다: 모든 문서를 한 번 다시 색인한다
+
+
 def _signature(rec: dict) -> str | None:
     p = Path(rec["out_dir"]) / "document.json"
     try:
         st = p.stat()
     except OSError:
         return None
-    return f"{st.st_size}:{st.st_mtime_ns}:{rec.get('updated') or ''}"
+    return f"k{KEYS_VERSION}:{st.st_size}:{st.st_mtime_ns}:{rec.get('updated') or ''}"
 
 
 def fts_query(q: str) -> str:

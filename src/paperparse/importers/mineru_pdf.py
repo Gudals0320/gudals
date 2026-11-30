@@ -90,6 +90,16 @@ def inline(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+_REF_NUM = re.compile(r"^\s*(\d{1,3})\s*<su[bp]>([^<]{1,4})</su[bp]>")
+
+
+def ref_text(text: str) -> str:
+    """참고문헌 한 항목. AIP 위첨자 번호가 첫 저자 이니셜을 아래첨자로 끌고 간 '1<sub>I</sub>. Langmuir'를
+    '[1] I. Langmuir'로."""
+    t = inline(text)
+    return _REF_NUM.sub(lambda m: f"[{m.group(1)}] {m.group(2)}", t, count=1)
+
+
 def load_structured(zip_path: Path) -> dict:
     try:
         with zipfile.ZipFile(zip_path) as zf:
@@ -191,7 +201,7 @@ class _Builder:
                 continue
             if t == "ref_text":
                 if c:
-                    self.doc.references.append(Reference(inline(c), page=pno, bbox=list(bbox) if bbox else None,
+                    self.doc.references.append(Reference(ref_text(c), page=pno, bbox=list(bbox) if bbox else None,
                                                          source=self.source))
                 continue
             if t == "page_footnote":

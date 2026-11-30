@@ -6,7 +6,7 @@ import unicodedata
 
 from ..core.document import Document, Reference
 
-DOI = re.compile(r"\b(10\.\d{4,9}/[^\s,;\"<>\]\)]+[^\s,;\"<>\]\).])", re.I)
+DOI = re.compile(r"\b(10\.\d{4,9}/[^\s,;\"<>\]\)*]+[^\s,;\"<>\]\).*_])", re.I)  # 끝의 **(Markdown 굵게)는 뺀다
 ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.I)
 _VERSION = re.compile(r"v\d+$")
 
@@ -29,7 +29,7 @@ def norm_doi(doi: str | None) -> str | None:
     d = doi.strip().lower()
     d = re.sub(r"^(?:https?://)?(?:dx\.)?doi\.org/", "", d)
     d = re.sub(r"^doi:\s*", "", d)
-    return d.rstrip(".") or None
+    return d.rstrip(".*_") or None
 
 
 def norm_arxiv(aid: str | None) -> str | None:
@@ -69,6 +69,9 @@ def reference_keys(r: Reference) -> dict:
     f = parse(r)
     ex = r.extra or {}
     doi = norm_doi(ex.get("doi") or f.get("doi"))
+    if doi is None:  # 출판사 PDF의 참고문헌은 DOI를 링크 주소로만 가진다: [J. Appl. Phys.](http://dx.doi.org/10.1063/…)
+        m = DOI.search(r.text or "")
+        doi = norm_doi(m.group(1)) if m else None
     arxiv = norm_arxiv(ex.get("arxiv_id") or f.get("eprint")) or arxiv_from_doi(doi)
     if arxiv is None:
         m = re.search(r"arXiv\s*(?:preprint\s*)?(?:arXiv)?:?\s*(\d{4}\.\d{4,5})", f.get("raw", ""), re.I)
