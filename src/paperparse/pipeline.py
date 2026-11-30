@@ -21,7 +21,8 @@ from . import __version__, arxiv, mineru
 from .core.context import Context, text_layer
 from .core.document import Document, jsonable
 from .core.progress import ProgressFn, Reporter
-from .core.registry import detect_input, exporter, importer, names, processor
+from .core.registry import detect_input, exporter, exporter_info, importer, names, processor
+from .core.registry import meta as _meta
 from .errors import (ArxivUnavailable, ConversionError, InputNotFound, InvalidOption, MinerUFailed, PaperparseError,
                      UnsupportedInput)
 from .exporters import markdown as md_exporter
@@ -42,14 +43,24 @@ class Options:
     cache: Path | None = None  # arXiv 내려받기 캐시(기본 <out>/.cache)
     formats: tuple[str, ...] = DEFAULT_FORMATS  # 출력기 이름들
     processors: dict[str, list[str]] | None = None  # 경로(route) → 처리기 사슬. 없으면 processors.DEFAULT_CHAINS
+    export_options: dict[str, dict] | None = None  # 출력기 이름 → 옵션(예: {"latex": {"body_only": True}})
 
     def validate(self) -> "Options":
         if self.source not in ("auto", "arxiv", "pdf"):
             raise InvalidOption(f"source는 auto|arxiv|pdf: {self.source}", option="source")
         if self.ocr_mode not in ("auto", "txt", "ocr"):
             raise InvalidOption(f"ocr_mode는 auto|txt|ocr: {self.ocr_mode}", option="ocr_mode")
+        if tuple(self.formats) == ("all",):
+            self.formats = tuple(names("exporter"))
         for f in self.formats:
             exporter(f)
+        for name, opts in (self.export_options or {}).items():
+            exporter(name)
+            known = exporter_meta(name).get("options", {})
+            for k in opts:
+                if k not in known:
+                    raise InvalidOption(f"출력기 {name}에 옵션 {k}이 없다(있는 것: {', '.join(known) or '없음'})",
+                                        option=f"{name}.{k}")
         for chain in (self.processors or {}).values():
             for p in chain:
                 processor(p)
@@ -107,6 +118,10 @@ class Job:
         return self.result.meta
 
 
+def exporter_meta(name: str) -> dict:
+    return _meta("exporter", name)
+
+
 def make_jobs(inputs: list[str]) -> list[Job]:
     """입력을 문서 단위 작업으로 푼다. 잘못된 입력은 InputNotFound / UnsupportedInput."""
     jobs, seen = [], set()
@@ -149,7 +164,7 @@ def export(doc: Document, outdir: Path, ctx: Context, options: Options) -> dict:
     outputs: dict[str, Any] = {}
     for i, name in enumerate(options.formats, 1):
         ctx.emit("export", level="debug", current=i, total=len(options.formats), exporter=name)
-        outputs.update(exporter(name)(doc, outdir, ctx))
+        outputs.update(exporter(name)(doc, outdir, ctx, **(options.export_options or {}).get(name, {})))
     return outputs
 
 
@@ -389,4 +404,4 @@ def convert_mineru_zip(zip_path: Path, out: Path, *, pdf: Path | None = None, op
 def components() -> dict:
     """등록된 입력기·처리기·출력기 이름(도움말·에이전트용)."""
     return {"importers": names("importer"), "processors": names("processor"), "exporters": names("exporter"),
-            "default_chains": DEFAULT_CHAINS, "default_formats": list(DEFAULT_FORMATS)}
+            "default_chains": DEFAULT_CHAINS, "default_formats": list(DEFAULT_FORMATS), "exporter_info": exporter_info()}
