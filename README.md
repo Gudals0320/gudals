@@ -9,7 +9,9 @@
   --source auto|arxiv|pdf   # auto(기본): arXiv HTML 먼저, 안 되면 MinerU
   --no-fix                  # 검사·경고만 하고 재처리는 하지 않는다
   --ocr-mode auto|txt|ocr   # MinerU OCR 모드(기본 auto)
-  --formats markdown,document_json   # 출력기(기본 둘 다)
+  --formats markdown,document_json   # 출력기(기본 둘 다). all이면 모두: latex, typst, html, docx, json_chunks, assets, bibtex
+  --export-option NAME.KEY=VALUE     # 출력기 옵션(여러 번), 예: latex.body_only=true, json_chunks.max_tokens=800
+  --list-formats [--json]            # 출력기와 설명, 필요한 도구가 있는지
   --json                    # 결과를 JSON으로 stdout(진행 글은 stderr). 입력 오류는 exit 2와 {"ok": false, "error": {"code", "message"}}
   --from-mineru-zip ZIP [--pdf PDF]  # MinerU 없이 이미 있는 MinerU zip에서 다시 만든다
 ```
@@ -22,8 +24,19 @@
 | `references.md` | 참고문헌. 본문에는 안내 한 줄만 남는다 |
 | `images/` | 그림·차트(MinerU 경로). arXiv 경로는 arxiv.org 이미지 주소를 링크한다 |
 | `document.json` | 문서 중간 표현(블록·쪽·좌표·캡션 연결·표 셀·참고문헌·경고). 다른 출력기와 앱의 입력 |
+| `paper.tex`, `figures/` | LaTeX(latex). XeLaTeX로 컴파일, 한글은 kotex, 식 번호 \tag, 병합 셀은 multicolumn/multirow |
+| `paper.typ` | Typst(typst). `typst compile paper.typ` |
+| `paper.html`, `katex/` | HTML(html). 동봉 KaTeX로 인터넷 없이 수식을 그린다 |
+| `paper.docx` | Word(docx, pandoc). 수식은 Word 수식 |
+| `chunks.jsonl` | RAG 조각(json_chunks). 절·문단 단위, 제목 경로·쪽·좌표·토큰 수 |
+| `figures.json`, `tables/` | 그림·표 자산(assets). 표는 CSV |
+| `references.bib` | 참고문헌 BibTeX(bibtex). 규칙 기반, 원문 note와 confidence |
 | `meta.json` | 경로, 토큰 수, 쪽별 글자층 대조 점수, 찾은 문제·수정·경고 |
 | `structured_content.json` | MinerU 블록과 위치(MinerU 경로). 원문 좌표를 찾을 때 쓴다 |
+
+### 앱
+
+`launch.vbs`를 두 번 누르면 로컬 서버(`paperparse serve`, http://127.0.0.1:8765)를 켜고 브라우저를 연다. PDF를 끌어다 놓거나 arXiv ID/주소를 넣고 출력 형식을 골라 변환한다. 대기열에서 진행률을 보고, 결과 화면에서 원문 PDF와 변환 결과를 나란히 놓고 블록을 눌러 서로의 위치로 간다. 결과와 원문 사본은 `library/`(`PAPERPARSE_HOME`)에 남고, 서재에서 다시 만들기(남겨 둔 MinerU 결과로 GPU 없이)·지우기를 한다. 끄기는 화면 오른쪽 위 '끄기'. 명령으로는 `.envs/base/Scripts/paperparse serve [--port 8765] [--open]`, API는 JSON(`GET /api`에 목록). MinerU는 서버와 CLI가 `<PAPERPARSE_HOME>/gpu.lock`을 함께 잡아 한 번에 하나만 돈다.
 
 ## 동작
 
@@ -68,7 +81,7 @@ uv pip install -p .envs/mineru/Scripts/python.exe "mineru[all]" "triton-windows<
 .envs/mineru/Scripts/mineru-kit models download --tier standard -s huggingface
 ```
 
-pandoc이 PATH에 있어야 한다(arXiv HTML 변환). mineru-kit 위치는 `--mineru` 또는 `PAPERPARSE_MINERU`로 바꿀 수 있다. uv 캐시는 `D:/workspace/.uv-cache`(하드링크)를 쓴다.
+pandoc이 PATH에 있어야 한다(arXiv HTML 변환, typst·docx 출력). LaTeX 출력은 XeLaTeX(MiKTeX, kotex), Typst 출력은 typst로 컴파일한다. 앱 패키지(fastapi, uvicorn 등)는 같은 `uv pip install -e .`로 깔리고, 웹 화면 라이브러리(pdf.js, KaTeX, marked)는 저장소에 들어 있다([THIRD_PARTY.md](THIRD_PARTY.md)). mineru-kit 위치는 `--mineru` 또는 `PAPERPARSE_MINERU`로 바꿀 수 있다. uv 캐시는 `D:/workspace/.uv-cache`(하드링크)를 쓴다.
 
 테스트: `.envs/base/Scripts/python -m pytest`
 
