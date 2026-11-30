@@ -24,6 +24,98 @@ from .library import Library, sha256_file, same_path, tree_hash, summary
 
 DEFAULT_URL = "http://127.0.0.1:8765/"
 ENV_PDF_KINDS = ("pdf", "image", "office")
+DEFAULT_RATE = 2.0  # s/page for MinerU when the library has no history yet (RTX 4060, standard tier, batch share)
+STAGE_EN = {"queued": "queued", "start": "starting", "plan": "checking inputs", "arxiv": "arXiv",
+            "mineru": "MinerU on GPU", "gpu_wait": "waiting for the GPU", "import": "reading MinerU output",
+            "process": "checks and repairs", "export": "writing outputs", "done": "document done",
+            "failed": "document failed", "source": "storing in the library", "finish": "finishing"}
+
+
+def progress_interval() -> float:
+    """Seconds between progress lines while nothing else is printed (PARSE_CLI_PROGRESS_SECONDS, 0 = off)."""
+    try:
+        return max(0.0, float(os.environ.get("PARSE_CLI_PROGRESS_SECONDS", "15")))
+    except ValueError:
+        return 15.0
+
+
+class Heartbeat:
+    """Periodic progress lines on stderr (TTY or not) while a job runs and prints nothing else:
+    stage, elapsed, MinerU pages done, queue position, GPU holder. At most one line per interval."""
+
+    def __init__(self, say: Callable[[str], None], lib: "Library", interval: float, rate: float | None = None):
+        self.say, self.lib, self.interval, self.rate = say, lib, interval, rate
+        self.t0 = self.last = time.monotonic()
+        self.job: str | None = None
+        self.ev: dict | None = None
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def __enter__(self):
+        if self.interval > 0:
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="parse-cli-progress")
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+
+    def printed(self) -> None:
+        self.last = time.monotonic()
+
+    def feed(self, ev: dict) -> None:
+        self.ev = ev
+
+    def _loop(self) -> None:
+        while not self._stop.wait(0.5):
+            if time.monotonic() - self.last >= self.interval:
+                try:
+                    line = self.line()
+                except Exception:  # noqa: BLE001  a progress line must never break the job
+                    line = None
+                if line and not self._stop.is_set():
+                    self.say(line)
+                self.last = time.monotonic()
+
+    def line(self) -> str:
+        el = int(time.monotonic() - self.t0)
+        ev = self.ev or {}
+        st = ev.get("stage")
+        data = ev.get("data") or {}
+        job = self.lib.store.get_job(self.job) if self.job else None
+        if job is not None and job["status"] == "queued":
+            active = self.lib.store.list_jobs(status="queued,running", limit=500)  # newest first
+            mine = next((i for i, j in enumerate(active) if j["id"] == self.job), len(active))
+            ahead = [j for i, j in enumerate(active) if j["status"] == "running" or (i > mine and j["status"] == "queued")]
+            run = next((j for j in ahead if j["status"] == "running"), None)
+            what = ""
+            if run:
+                p = run.get("progress") or {}
+                what = f" (now running {run['id']}: {STAGE_EN.get(p.get('stage'), p.get('stage') or '')}" + \
+                       (f" {p.get('percent')}%" if p.get("percent") is not None else "") + ")"
+            return f"progress: {el} s | job {self.job} queued, {len(ahead)} job(s) ahead{what}"
+        if st == "gpu_wait":
+            h = data.get("holder") or {}
+            since = h.get("since")
+            held = f", held for {int(time.time() - since)} s" if isinstance(since, (int, float)) else ""
+            return (f"progress: {el} s | waiting for the GPU: pid {h.get('pid')} ({h.get('what', '')}) has it{held}; "
+                    "starts when it ends")
+        if st == "mineru" and "elapsed" in data:
+            done, total = data.get("pages_done") or 0, data.get("pages_total")
+            s = f"progress: {el} s | MinerU on GPU {int(data['elapsed'])} s"
+            if total:
+                s += f", pages {done}/{total} done"
+                if self.rate:
+                    left = max(0, int(self.rate * total - data["elapsed"]))
+                    s += f", ~{left} s left" if left else ", finishing"
+            step = data.get("step")
+            if step:
+                s += f" ({step['name']} {step['n']}/{step['total']})"
+            return s
+        label = STAGE_EN.get(st, st or "starting")
+        msg = (ev.get("message") or "").strip()
+        return f"progress: {el} s | {label}" + (f": {msg}" if msg and ev.get("level") != "debug" else "")
+
 
 
 def server_url(arg: str | None = None) -> str:
@@ -130,7 +222,8 @@ def _timeout(jid: str) -> CliError:
 # in-process job ------------------------------------------------------------------------
 
 def run_local(lib: Library, inputs: list[dict], options: dict, *, replace_doc: str | None,
-              on_event: Callable[[dict], None], deadline: float | None) -> dict:
+              on_event: Callable[[dict], None], deadline: float | None,
+              on_job: Callable[[str], None] | None = None) -> dict:
     """Run one job in this process with the app's job runner (same GPU lock, same library, same index)."""
     from ..jobs.queue import JobQueue
     from ..library import LibraryIndex
@@ -138,6 +231,8 @@ def run_local(lib: Library, inputs: list[dict], options: dict, *, replace_doc: s
     store = lib.store
     job = store.create_job(inputs, options, replace_doc=replace_doc)
     jid = job["id"]
+    if on_job is not None:
+        on_job(jid)
     job = store.claim(jid)
     if job is None:  # the app started and took it: wait for it there
         while (j := store.get_job(jid))["status"] not in ("done", "failed", "cancelled"):
@@ -336,6 +431,8 @@ class Work:
     client: ServerClient | None = None
     quiet: bool = False
     log: Callable[[str], None] = field(default=lambda s: print(s, file=sys.stderr, flush=True))
+    hb: Heartbeat | None = None
+    rate: float | None = None  # expected MinerU s/page (set by ensure from the library's history)
 
     @property
     def mode(self) -> str:
@@ -344,11 +441,18 @@ class Work:
     def say(self, msg: str) -> None:
         if not self.quiet:
             self.log(f"parse-cli: {msg}")
+            if self.hb is not None:
+                self.hb.printed()
 
     def on_event(self, ev: dict) -> None:
+        if self.hb is not None:
+            self.hb.feed(ev)
         msg = (ev.get("message") or "").strip()
         if msg and ev.get("level") in ("info", "warning", None):
             self.say(msg)
+
+    def _heartbeat(self) -> Heartbeat:
+        return Heartbeat(self.say, self.lib, 0.0 if self.quiet else progress_interval(), self.rate)
 
     def network_lookups(self, crossref: bool | None) -> bool:
         if crossref is not None:
@@ -359,12 +463,23 @@ class Work:
         return os.environ.get("PAPERPARSE_OFFLINE", "").strip().lower() not in ("1", "true", "yes", "on")
 
     def run_job(self, inputs: list[dict], options: dict, replace_doc: str | None, deadline: float | None) -> dict:
-        if self.client:
-            job = self.client.submit(inputs, options, replace_doc)
-            self.say(f"job {job['id']} queued in the app (server mode)")
-            return self.client.follow(job["id"], self.on_event, deadline)
-        return run_local(self.lib, inputs, options, replace_doc=replace_doc, on_event=self.on_event,
-                         deadline=deadline)
+        with self._heartbeat() as hb:
+            self.hb = hb
+            try:
+                if self.client:
+                    job = self.client.submit(inputs, options, replace_doc)
+                    hb.job = job["id"]
+                    self.say(f"job {job['id']} queued in the app (server mode); "
+                             f"'parse-cli status {job['id']}' shows it from another shell")
+                    return self.client.follow(job["id"], self.on_event, deadline)
+
+                def on_job(jid: str) -> None:
+                    hb.job = jid
+
+                return run_local(self.lib, inputs, options, replace_doc=replace_doc, on_event=self.on_event,
+                                 deadline=deadline, on_job=on_job)
+            finally:
+                self.hb = None
 
     def active_job(self, item: Item) -> dict | None:
         """A queued/running job in the app with the same input (server mode only: follow it instead of a new one)."""
@@ -380,7 +495,90 @@ class Work:
         return None
 
     def follow(self, jid: str, deadline: float | None) -> dict:
-        return self.client.follow(jid, self.on_event, deadline)
+        with self._heartbeat() as hb:
+            self.hb, hb.job = hb, jid
+            try:
+                return self.client.follow(jid, self.on_event, deadline)
+            finally:
+                self.hb = None
+
+
+def _base_arxiv(v: str) -> str:
+    import re
+
+    return re.sub(r"v\d+$", "", v or "")
+
+
+def active_job_for(lib: Library, target: str) -> dict | None:
+    """The queued/running job (app or another parse-cli) converting this input: same path, same file content, or
+    the same arXiv id (any version when one side has none)."""
+    from ..arxiv import parse_id
+
+    jobs = lib.store.list_jobs(status="queued,running", limit=200)
+    if not jobs:
+        return None
+    p = Path(target)
+    is_file = p.exists()
+    aid = None if is_file else parse_id(target)
+    sha = None
+    for j in reversed(jobs):  # oldest first: the one that will finish first
+        for i in j.get("inputs") or []:
+            v = str(i.get("value") or "")
+            if aid and i.get("kind") == "arxiv":
+                jv = parse_id(v) or v
+                if jv == aid or (("v" not in aid[-3:] or "v" not in jv[-3:]) and _base_arxiv(jv) == _base_arxiv(aid)):
+                    return j
+            elif is_file and i.get("kind") != "arxiv" and v:
+                if same_path(v, p):
+                    return j
+                q = Path(v)
+                try:
+                    if p.is_file() and q.is_file() and q.stat().st_size == p.stat().st_size:
+                        sha = sha or sha256_file(p)
+                        if sha256_file(q) == sha:
+                            return j
+                except OSError:
+                    pass
+    return None
+
+
+def _needs_mineru(it: Item, source: str) -> bool:
+    from ..arxiv import id_from_pdf
+
+    if it.kind in ("image", "office"):
+        return True
+    if it.kind == "arxiv":
+        return source == "pdf"
+    if it.kind == "pdf":
+        return source == "pdf" or id_from_pdf(Path(it.job_input["value"])) is None
+    return False
+
+
+def announce(work: Work, items: list[Item], source: str) -> None:
+    """Say up front what the slow part is and how long it should take (MinerU on the local GPU)."""
+    from .. import mineru
+
+    gpu_items = [it for it in items if it.job_input and _needs_mineru(it, source)]
+    if not gpu_items:
+        return
+    rate, samples = work.lib.mineru_rate()
+    work.rate = rate or DEFAULT_RATE
+    basis = f"median of {samples} earlier MinerU runs in this library" if samples else "typical for this GPU"
+    total = 0
+    for it in gpu_items:
+        if it.kind == "office":
+            work.say(f"{it.raw}: MinerU flash (no GPU model), usually 5-30 s")
+            continue
+        n = 1 if it.kind == "image" else (mineru.page_count(Path(it.job_input["value"])) if it.kind == "pdf" else None)
+        if n:
+            total += n
+            work.say(f"{it.raw}: {n} page(s) -> MinerU on the local GPU, ~{work.rate:.1f} s/page expected "
+                     f"(~{int(n * work.rate)} s; {basis})")
+        else:
+            work.say(f"{it.raw}: MinerU on the local GPU, ~{work.rate:.1f} s/page expected ({basis})")
+    if total and len(gpu_items) > 1:
+        work.say(f"MinerU batch: {total} pages, expect ~{int(total * work.rate)} s plus waiting for the GPU if it is busy. "
+                 f"Progress lines follow every {int(progress_interval()) or '-'} s")
 
 
 def _assign(items: list[Item], job: dict, lib: Library) -> None:
@@ -458,6 +656,7 @@ def ensure(work: Work, raws: list[str], *, formats: list[str], source: str = "au
             old = {it.raw: lib.find(it.key) for it in fresh if force and it.key}
             replace = [it for it in fresh if old.get(it.raw)]
             batch = [it for it in fresh if not old.get(it.raw)]
+            announce(work, batch + replace, source)
             if batch:
                 work.say(f"converting {len(batch)} input(s) ({work.mode} mode)")
                 _assign(batch, work.run_job([it.job_input for it in batch], opts, None, deadline), lib)

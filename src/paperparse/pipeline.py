@@ -101,7 +101,8 @@ class DocResult:
     tokens: dict = field(default_factory=dict)  # {"paper", "references"}
     issues: list[str] = field(default_factory=list)
     fixes: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # 믿기 전에 볼 것
+    notes: list[str] = field(default_factory=list)  # 알림(품질 문제 아님)
     timings: dict = field(default_factory=dict)  # 초
     error: dict | None = None  # {"code", "message", "detail"?}
     meta: dict = field(default_factory=dict)  # meta.json 내용
@@ -232,6 +233,9 @@ def _finish(job: Job, doc: Document, out: Path, ctx: Context, options: Options, 
     paper = md_exporter.paper(doc)
     refs = [r.text for r in doc.references]
     job.meta.update(meta_update)
+    job.meta["warnings"] = list(doc.warnings)
+    if doc.notes:
+        job.meta["notes"] = list(doc.notes)
     job.meta.update(tokens={"paper": count_tokens(paper), "references": count_tokens("\n".join(refs))},
                     references=len(refs), paperparse=__version__)
     (d / "meta.json").write_text(json.dumps(job.meta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -240,6 +244,7 @@ def _finish(job: Job, doc: Document, out: Path, ctx: Context, options: Options, 
     r.status, r.route, r.arxiv_id, r.pages, r.outdir = "ok", doc.meta.route, doc.meta.arxiv_id, doc.meta.pages, str(d)
     r.outputs, r.tokens = outputs, job.meta["tokens"]
     r.issues, r.fixes, r.warnings = [str(i) for i in doc.issues], list(doc.fixes), list(doc.warnings)
+    r.notes = list(doc.notes)
     r.timings["seconds"] = job.meta.get("seconds")
 
 
@@ -365,7 +370,7 @@ def try_arxiv_latex(job: Job, client: arxiv.Client, out: Path, work: Path, optio
         return e
     reasons = latex_gate(doc, job.pdf, job)
     if job.pdf is None:
-        doc.warnings.append("원문 PDF가 없어 LaTeX 변환을 글자층과 대조하지 못함")
+        doc.notes.append("원문 PDF가 없어 LaTeX 변환을 글자층과 대조하지 못함")
     if reasons:
         rejected.extend(reasons)
         report("arxiv", f"  {job.slug}: arXiv LaTeX 버림 ({', '.join(reasons)})", doc=job.slug)
@@ -438,9 +443,14 @@ def run_pdf_batch(jobs: list[Job], out: Path, work: Path, options: Options, repo
                   tier: str = "standard") -> None:
     """MinerU를 한 프로세스로 돌린다(PDF·그림 PDF는 standard, office는 flash)."""
     t0 = time.perf_counter()
+
+    def tick(d: dict) -> None:  # 오래 걸리는 MinerU 동안의 진행(앱 진행 막대·parse-cli 진행 줄). 취소는 여기서 던져진다
+        report("mineru", level="debug", total=len(jobs), tier=tier, **d)
+
     try:
         zips = mineru.run([j.mineru_input for j in jobs], work / ("mineru" if tier == "standard" else f"mineru-{tier}"),
-                          exe=options.mineru_exe, tier=tier, ocr_mode=options.ocr_mode if tier != "flash" else "auto")
+                          exe=options.mineru_exe, tier=tier, ocr_mode=options.ocr_mode if tier != "flash" else "auto",
+                          on_tick=tick)
     except MinerUFailed as e:
         for j in jobs:
             _fail(j, out, e, report)

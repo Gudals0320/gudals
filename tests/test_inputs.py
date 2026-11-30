@@ -310,7 +310,8 @@ def test_latex_no_main(tmp_path):
 def fake_mineru(zips: dict[str, Path], calls: list):
     """mineru.run 대신: 입력 stem → 미리 만든 zip을 복사한다."""
 
-    def run(pdfs, outdir, *, exe=None, tier="standard", ocr_mode="auto", pages=None, log_name="mineru.log"):
+    def run(pdfs, outdir, *, exe=None, tier="standard", ocr_mode="auto", pages=None, log_name="mineru.log",
+            on_tick=None, tick=5.0):
         calls.append({"inputs": [Path(p) for p in pdfs], "tier": tier})
         outdir.mkdir(parents=True, exist_ok=True)
         out = {}

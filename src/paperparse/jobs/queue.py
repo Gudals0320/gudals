@@ -40,6 +40,7 @@ class Tracker:
         self.stage, self.message, self.doc = p.get("stage", "start"), p.get("message", ""), None
         self.current = self.total = None
         self.gpu_wait = False
+        self.mineru: dict | None = None  # MinerU 진행 틱(elapsed, pages_done, pages_total, step)
 
     def feed(self, ev: dict) -> None:
         st, data, slug = ev["stage"], ev.get("data") or {}, ev.get("doc")
@@ -60,6 +61,12 @@ class Tracker:
             for d in self.docs.values():
                 if d["status"] == "pending":
                     d["status"] = "running"
+        if st == "mineru" and "elapsed" in data:
+            self.mineru = {k: data.get(k) for k in ("elapsed", "pages_done", "pages_total", "step")}
+            done, total = data.get("pages_done") or 0, data.get("pages_total")
+            self.message = f"MinerU {int(data['elapsed'])}초" + (f" · 쪽 {done}/{total}" if total else "")
+        elif st not in ("mineru", "gpu_wait"):
+            self.mineru = None
         if st not in ("finish",):
             self.stage = st
         self.gpu_wait = st == "gpu_wait"
@@ -73,11 +80,16 @@ class Tracker:
         n = len(docs)
         fin = sum(d["status"] in ("ok", "failed") for d in docs)
         running = sum(d["status"] == "running" for d in docs)
-        pct = int(100 * (fin + 0.5 * running) / n) if n else 0
+        frac = 0.5
+        m = self.mineru if self.stage == "mineru" else None
+        if m and m.get("pages_total"):
+            frac = min(0.9, 0.05 + 0.85 * (m.get("pages_done") or 0) / m["pages_total"])
+        pct = int(100 * (fin + frac * running) / n) if n else 0
         return {"stage": self.stage, "label": STAGE_LABELS.get(self.stage, self.stage), "message": self.message,
                 "doc": self.doc, "current": self.current, "total": self.total, "percent": min(pct, 99 if running else 100),
-                "docs": docs, "gpu_wait": self.gpu_wait,
-                "indeterminate": self.stage in ("mineru", "gpu_wait", "arxiv", "plan", "start")}
+                "docs": docs, "gpu_wait": self.gpu_wait, "mineru": m,
+                "indeterminate": self.stage in ("gpu_wait", "arxiv", "plan", "start") or (
+                    self.stage == "mineru" and not (m and m.get("pages_total")))}
 
 
 @dataclass

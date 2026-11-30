@@ -21,6 +21,54 @@ from ..errors import MinerUOutputInvalid
 from ..util import join_continued, slim_html
 
 FURNITURE_TYPES = {"header": "header", "footer": "footer", "page_number": "page_number", "aside_text": "aside"}
+_ROMAN = re.compile(r"[ivxlcdm]{1,8}", re.I)
+_ARTICLE_PAGE = re.compile(r"\d{4,8}-\d{1,3}")  # 논문 번호-쪽(055032-3, Phys. Rev.·IOP)
+
+
+def page_label(text: str) -> str | None:
+    """MinerU page_number 블록 글에서 인쇄된 쪽 번호. '12', '- 12 -', 'Page 12', '12 of 20', 'xii', 'S3', '055032-3'."""
+    t = inline(text)
+    t = re.sub(r"^(?:page|p\.|pp\.|pg\.|seite|s\.)\s*", "", t, flags=re.I)
+    t = t.strip(" -–—·|•[]()")
+    m = re.fullmatch(r"(\d{1,5})(?:\s*(?:/|of)\s*\d{1,5})?", t, re.I)
+    if m:
+        return m.group(1)
+    if _ARTICLE_PAGE.fullmatch(t) or re.fullmatch(r"[A-Z]{1,2}\d{1,4}", t):
+        return t
+    if _ROMAN.fullmatch(t):
+        return t
+    return None
+
+
+def assign_page_labels(doc: Document, found: dict[int, str]) -> None:
+    """찾은 인쇄 쪽 번호를 Page.label에 둔다. 숫자 번호는 'PDF 쪽 - 인쇄 쪽' 차이가 대부분과 같아야 한다(어긋난 것은 버림).
+    같은 차이가 3쪽 이상이면 그 사이 번호 없는 쪽(장 첫 쪽 등)을 메운다(extra.label_inferred)."""
+    if not found:
+        return
+    num = {p: int(v) for p, v in found.items() if v.isdigit()}
+    keep = dict(found)
+    offset = None
+    if len(num) >= 2:
+        from collections import Counter
+
+        offset, n = Counter(v - p for p, v in num.items()).most_common(1)[0]
+        if n >= 0.6 * len(num):
+            for p, v in num.items():
+                if v - p != offset:
+                    keep.pop(p, None)
+        else:
+            offset = None
+    pages = {pg.number: pg for pg in doc.pages}
+    for p, v in keep.items():
+        if p in pages:
+            pages[p].label = v
+    agree = [p for p, v in num.items() if offset is not None and v - p == offset]
+    if offset is not None and len(agree) >= 3:
+        for p in range(min(agree), max(agree) + 1):
+            pg = pages.get(p)
+            if pg is not None and pg.label is None and p + offset > 0:
+                pg.label = str(p + offset)
+                pg.extra["label_inferred"] = True
 ARXIV_STAMP = re.compile(r"arXiv:\s*([a-z\-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(v\d+)?", re.I)
 
 
@@ -48,6 +96,7 @@ class _Builder:
         self.last: Block | None = None
         self.notes: list[Block] = []
         self.group = 0
+        self.labels: dict[int, str] = {}  # PDF 쪽 → 인쇄된 쪽 번호(page_number 블록)
 
     def block(self, type_: str, content: str = "", *, page: int, bbox=None, **kw) -> Block:
         return Block(type_, content, page=page, bbox=list(bbox) if bbox else None, source=self.source, **kw)
@@ -111,6 +160,10 @@ class _Builder:
             bbox = b.get("bbox")
             if t in FURNITURE_TYPES:
                 blk = self.block(FURNITURE_TYPES[t], inline(c), page=pno, bbox=bbox)
+                if t == "page_number" and pno not in self.labels:
+                    lab = page_label(c)
+                    if lab:
+                        self.labels[pno] = lab
                 if t == "aside_text":
                     m = ARXIV_STAMP.search(c)
                     if m:
@@ -200,6 +253,7 @@ def from_structured(sc: dict, *, zip_path: Path | None = None, pdf: Path | None 
     for p in pages:
         bld.page(p)
     bld.flush_notes()
+    assign_page_labels(doc, bld.labels)
     return doc
 
 

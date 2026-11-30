@@ -1,6 +1,7 @@
 """Document → paper.md, references.md, images/.
 
-- 머리말(제목, 출처, 쪽 수, 참고문헌 수, 경고 수), 쪽마다 <!-- p.N -->(그 쪽의 첫 블록 앞, 각주는 쪽 표시를 만들지 않는다).
+- 머리말(제목, 출처, 쪽 수, 인쇄 쪽 번호 범위, 참고문헌 수, 경고 수), 쪽마다 <!-- p.N -->(그 쪽의 첫 블록 앞, 각주는 쪽 표시를
+  만들지 않는다). N은 PDF 쪽 순서(1부터, 표지 포함). 인쇄된 쪽 번호를 알면 <!-- p.N printed=M -->.
 - 수식은 $$…$$, 표는 HTML/파이프 표 그대로, 그림은 ![](주소). 각주는 '> 글'(MinerU) 또는 '[^n]: 글'(번호가 있으면).
 - 참고문헌은 references.md로, 본문에는 references 블록 자리에 안내 한 줄.
 """
@@ -42,6 +43,22 @@ def render_block(b: Block, doc: Document | None = None, content: str | None = No
     return c
 
 
+def anchor(doc: Document, page: int) -> str:
+    """쪽 표시. 앞부분 '<!-- p.N'은 늘 같다(읽는 쪽이 이것으로 쪽을 찾는다)."""
+    pg = doc.page(page)
+    if pg is not None and pg.label and pg.label != str(page):  # 같으면 N이 곧 인쇄 쪽 번호: 덧붙이지 않는다
+        return f"<!-- p.{page} printed={pg.label} -->"
+    return f"<!-- p.{page} -->"
+
+
+def printed_range(doc: Document) -> str | None:
+    pages = [p for p in sorted(doc.pages, key=lambda p: p.number) if p.label and p.kind != "cover"]
+    if not any(p.label != str(p.number) for p in pages):
+        return None
+    labels = [p.label for p in pages]
+    return labels[0] if len(labels) == 1 else f"{labels[0]}-{labels[-1]}"
+
+
 def body_parts(doc: Document, *, page_anchors: bool = True) -> list[str]:
     parts: list[str] = []
     anchored: int | None = None
@@ -60,7 +77,7 @@ def body_parts(doc: Document, *, page_anchors: bool = True) -> list[str]:
             continue
         group = object()
         if page_anchors and b.page is not None and b.page != anchored:
-            parts.append(f"<!-- p.{b.page} -->")
+            parts.append(anchor(doc, b.page))
             anchored = b.page
         parts.append(render_block(b, doc))
     return [p for p in parts if p]
@@ -91,6 +108,9 @@ def front_matter(doc: Document) -> str:
     if doc.meta.pages and doc.meta.route != "arxiv-html":
         unit = {"slide": "slides", "sheet": "sheets"}.get(doc.meta.extra.get("page_unit"), "pages")
         lines.append(f"{unit}: {doc.meta.pages}")
+        pr = printed_range(doc)
+        if pr:
+            lines.append(f"printed_pages: {pr} (anchors: <!-- p.PDF_PAGE printed=PRINTED -->)")
     if doc.references:
         lines.append(f"references: references.md ({len(doc.references)})")
     if doc.warnings:

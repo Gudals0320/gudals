@@ -34,6 +34,7 @@ import shutil
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import webbrowser
 import zipfile
@@ -149,6 +150,12 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
     for sub in ("uploads", "docs", "jobs", "cache"):
         (home / sub).mkdir(parents=True, exist_ok=True)
     store = Store(home / "paperparse.sqlite")
+    try:
+        from ..jobs.runner import migrate_notes
+
+        migrate_notes(store, home)  # 예전 판이 경고로 적은 알림을 notes로(한 번만)
+    except Exception:  # noqa: BLE001  옮기지 못해도 서버는 뜬다
+        traceback.print_exc()
     queue = JobQueue(store, home, runner)
     index = LibraryIndex(home / "library.sqlite")
     started = now()

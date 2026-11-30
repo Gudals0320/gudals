@@ -70,6 +70,68 @@ def _unique(slug: str, used: set[str]) -> str:
     return slug
 
 
+def _add_note(docdir: Path, note: str) -> None:
+    """이미 쓴 meta.json·document.json에 알림 한 줄을 더한다."""
+    for name in ("meta.json", "document.json"):
+        p = docdir / name
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        d.setdefault("notes", []).append(note)
+        p.write_text(json.dumps(d, ensure_ascii=False, indent=1 if name == "meta.json" else None), encoding="utf-8")
+
+
+NOTES_MARK = ".notes-v1"  # 서재를 한 번 훑어 예전 경고 속 알림을 notes로 옮겼다는 표시
+
+
+def migrate_notes(store, home: Path) -> int:
+    """예전 판이 warnings에 넣은 알림(core.document.NOTE_PREFIXES)을 서재 문서마다 notes로 옮긴다(한 번만).
+    meta.json·document.json·paper.md 머리말의 경고 수와 문서 기록의 counts를 고친다. 옮긴 문서 수."""
+    import re
+
+    from ..core.document import split_notes
+
+    mark = Path(home) / NOTES_MARK
+    if mark.exists():
+        return 0
+    n = 0
+    for rec in store.list_documents(limit=100000):
+        d = Path(rec["out_dir"])
+        try:
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        real, notes = split_notes(meta.get("warnings") or [], meta.get("notes"))
+        if len(real) == len(meta.get("warnings") or []):
+            continue
+        meta.update(warnings=real, notes=notes)
+        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        dj = d / "document.json"
+        if dj.exists():
+            try:
+                doc = json.loads(dj.read_text(encoding="utf-8"))
+                doc["warnings"], doc["notes"] = split_notes(doc.get("warnings") or [], doc.get("notes"))
+                dj.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+        md = d / "paper.md"
+        if md.exists():
+            text = md.read_text(encoding="utf-8")
+            line = f"warnings: {len(real)} (meta.json)\n" if real else ""
+            new = re.sub(r"(?m)^warnings: \d+ \(meta\.json\)\n", lambda _m: line, text, count=1)
+            if new != text:
+                md.write_text(new, encoding="utf-8")
+        counts = dict(rec.get("counts") or {}, warnings=len(real), notes=len(notes))
+        store.put_document(dict(rec, counts=counts))
+        n += 1
+    try:
+        mark.write_text("notes moved out of warnings\n", encoding="utf-8")
+    except OSError:
+        pass
+    return n
+
+
 def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: JobContext, opts: dict) -> dict:
     """스테이지 폴더(out/<slug>)의 결과를 <home>/docs/<doc_id>로 옮기고 문서 기록을 돌려준다."""
     job, home = ctx.job, ctx.home
@@ -91,8 +153,9 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
         ctx.report("source", f"{r.slug}: arXiv 원문 PDF 받는 중", doc=r.slug)
         try:
             pdf = arxiv.Client(home / "cache").pdf(r.arxiv_id)
-        except Exception as e:  # noqa: BLE001  원문이 없어도 결과는 쓴다
-            r.warnings.append(f"arXiv 원문 PDF를 받지 못했다: {e}")
+        except Exception as e:  # noqa: BLE001  원문이 없어도 결과는 쓴다(원문 보기만 없다): 알림
+            r.notes.append(f"arXiv 원문 PDF를 받지 못했다: {e}")
+            _add_note(src, r.notes[-1])
             pdf = None
     sdir = src / "source"
     sdir.mkdir(parents=True, exist_ok=True)
@@ -137,7 +200,7 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
         "id": did, "slug": r.slug, "title": dmeta.get("title") or r.slug, "route": r.route, "pages": r.pages,
         "tokens": r.tokens, "out_dir": str(final), "source_input": r.input, "job_id": job["id"], "source": source,
         "outputs": outputs, "options": {k: opts.get(k) for k in JOB_OPTIONS if opts.get(k) is not None},
-        "counts": {"issues": len(r.issues), "fixes": len(r.fixes), "warnings": len(r.warnings)},
+        "counts": {"issues": len(r.issues), "fixes": len(r.fixes), "warnings": len(r.warnings), "notes": len(r.notes)},
     }
 
 

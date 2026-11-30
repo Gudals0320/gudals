@@ -6,7 +6,7 @@ import re
 
 from .contract import CliError
 
-ANCHOR = re.compile(r"^<!-- p\.(\d+) -->\s*$")
+ANCHOR = re.compile(r"^<!-- p\.(\d+)(?: printed=(\S+))? -->\s*$")  # p.N = PDF page index; printed = page label
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 FENCE = re.compile(r"^(~~~|\x60\x60\x60)")
 
@@ -40,6 +40,11 @@ def _scan(lines: list[str]):
         yield i, page if page is not None else first, h
 
 
+def printed_labels(lines: list[str]) -> dict[int, str]:
+    """PDF page -> printed page label, from <!-- p.N printed=M --> anchors."""
+    return {int(m.group(1)): m.group(2) for ln in lines if (m := ANCHOR.match(ln)) and m.group(2)}
+
+
 def pages_of(lines: list[str]) -> list[int]:
     return sorted({int(m.group(1)) for ln in lines if (m := ANCHOR.match(ln))})
 
@@ -53,11 +58,14 @@ def tokens(text: str) -> int:
 def outline(body: str, *, with_tokens: bool = True) -> list[dict]:
     """Headings: {line (1-based), level, title, page, tokens (section up to the next heading of the same or higher level)}."""
     lines = body.split("\n")
+    labels = printed_labels(lines)
     heads = [(i, p, h) for i, p, h in _scan(lines) if h]
     out = []
     for n, (i, p, (level, title)) in enumerate(heads):
         end = next((j for j, _, (lv, _) in heads[n + 1:] if lv <= level), len(lines))
         item = {"line": i + 1, "level": level, "title": title, "page": p}
+        if p is not None and labels.get(p):
+            item["printed"] = labels[p]
         if with_tokens:
             item["tokens"] = tokens("\n".join(lines[i:end]))
         out.append(item)
@@ -123,8 +131,9 @@ def select_section(body: str, name: str) -> tuple[str, dict]:
     part = lines[start:end]
     while part and (not part[-1].strip() or ANCHOR.match(part[-1])):  # a trailing marker belongs to the next part
         part.pop()
-    if hit["page"] is not None:
-        part = [f"<!-- p.{hit['page']} -->", ""] + part  # say which page the section starts on
+    if hit["page"] is not None:  # say which page the section starts on
+        lab = hit.get("printed") or printed_labels(lines).get(hit["page"])
+        part = [f"<!-- p.{hit['page']}" + (f" printed={lab}" if lab else "") + " -->", ""] + part
     return "\n".join(part).strip("\n") + "\n", hit
 
 
