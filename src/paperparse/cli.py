@@ -12,7 +12,9 @@ from .errors import PaperparseError
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="paperparse", description="논문 PDF → AI가 읽기 싼 Markdown",
-                                 epilog="웹앱: paperparse serve [--host 127.0.0.1] [--port 8765] [--open]")
+                                 epilog="웹앱: paperparse serve [--host 127.0.0.1] [--port 8765] [--open]\n"
+                                        "감시 폴더: paperparse watch <폴더> [--formats …] [-o 출력] (paperparse watch -h)",
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inputs", nargs="*", help="PDF 파일, PDF가 든 폴더, arXiv ID 또는 URL")
     ap.add_argument("-o", "--out", type=Path, help="출력 폴더(논문마다 하위 폴더)")
     ap.add_argument("--source", choices=["auto", "arxiv", "pdf"], default="auto",
@@ -30,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="출력기 옵션(여러 번), 값은 JSON 또는 글자. 예: latex.body_only=true, json_chunks.max_tokens=800")
     ap.add_argument("--list-formats", action="store_true", help="출력기와 설명, 필요한 도구가 있는지를 보이고 끝낸다")
     ap.add_argument("--json", action="store_true", help="결과를 JSON으로 stdout에 찍는다(진행 글은 stderr)")
+    ap.add_argument("--crossref", action="store_true",
+                    help="참고문헌 DOI를 Crossref에서 찾는다(네트워크, 캐시 <PAPERPARSE_HOME>/cache/crossref)")
     return ap
 
 
@@ -90,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         from .app.server import main as serve
 
         return serve(argv[1:])
+    if argv[:1] == ["watch"]:  # 감시 폴더(서버 없이)
+        from .watch import main as watch
+
+        return watch(argv[1:])
     ap = build_parser()
     a = ap.parse_args(argv)
     if a.list_formats:
@@ -115,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
     opts = pipeline.Options(source=a.source, fix=not a.no_fix, ocr_mode=a.ocr_mode, mineru_exe=a.mineru,
                             cache=a.cache, formats=tuple(f.strip() for f in a.formats.split(",") if f.strip()),
                             export_options=export_options or None)
+    if a.crossref:
+        from .jobs.runner import with_crossref
+
+        opts.processors = with_crossref(None)
     try:
         if a.from_mineru_zip:
             results = [pipeline.convert_mineru_zip(a.from_mineru_zip, a.out, pdf=a.pdf, options=opts, progress=progress)]

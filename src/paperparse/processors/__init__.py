@@ -2,7 +2,7 @@
 
 경로별 기본 사슬은 DEFAULT_CHAINS. pipeline의 Options.processors로 바꿀 수 있다.
 """
-from . import covers, references, repair  # noqa: F401
+from . import covers, crossref, references, repair  # noqa: F401
 
 DEFAULT_CHAINS = {
     "mineru": ["covers", "repair", "references"],

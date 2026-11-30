@@ -4,7 +4,8 @@
   {"kind": "pdf", "value": PDF 경로, "name": 보여 줄 이름}
   {"kind": "arxiv", "value": arXiv ID 또는 URL}
   {"kind": "mineru_zip", "value": MinerU zip 경로, "pdf": 원문 PDF 경로(없어도 됨)}  GPU 없이 다시 만든다
-작업 선택(options): formats, source, fix, ocr_mode(pipeline.Options와 같다), fetch_pdf(arXiv 경로의 원문 PDF를 받아 둔다, 기본 참).
+작업 선택(options): formats, source, fix, ocr_mode(pipeline.Options와 같다), fetch_pdf(arXiv 경로의 원문 PDF를 받아 둔다, 기본 참),
+network_lookups(참고문헌 DOI를 Crossref로 찾는다: 처리기 사슬 끝에 crossref), watch(감시 폴더가 넣은 작업의 출처, 서재에는 남기지 않음).
 
 문서 폴더: 출력기 결과 + meta.json + source/original.pdf(원문) + source/mineru.zip(MinerU 결과, 다시 만들기용).
 """
@@ -20,7 +21,7 @@ from .queue import JobContext
 from .store import new_id
 
 PIPELINE_OPTIONS = ("source", "fix", "ocr_mode", "formats", "mineru_exe")
-JOB_OPTIONS = PIPELINE_OPTIONS + ("fetch_pdf",)
+JOB_OPTIONS = PIPELINE_OPTIONS + ("fetch_pdf", "network_lookups")
 
 
 def make_options(opts: dict, home: Path) -> pipeline.Options:
@@ -34,7 +35,17 @@ def make_options(opts: dict, home: Path) -> pipeline.Options:
     o.fix = bool(o.fix)
     if o.mineru_exe:
         o.mineru_exe = Path(o.mineru_exe)
+    if opts.get("network_lookups"):
+        o.processors = with_crossref(o.processors)
     return o.validate()
+
+
+def with_crossref(processors: dict | None) -> dict:
+    """경로마다 처리기 사슬 끝에 crossref(참고문헌 DOI 찾기)를 붙인다."""
+    from ..processors import DEFAULT_CHAINS
+
+    base = processors or DEFAULT_CHAINS
+    return {route: [p for p in chain if p != "crossref"] + ["crossref"] for route, chain in base.items()}
 
 
 def _rel(v, base: Path):

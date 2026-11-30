@@ -16,6 +16,8 @@ API는 모두 JSON이고, 오류는 {"ok": false, "error": {"code", "message", "
   GET  /api/docs/{id}/files/{path}  출력 파일      GET /api/docs/{id}/zip  출력 묶음   GET /api/docs/{id}/pdf  원문
   POST /api/docs/{id}/rerun         다시 만들기(기본: 남겨 둔 MinerU zip으로, GPU 없이)  DELETE /api/docs/{id}
   GET/PUT /api/settings             설정(JSON)     POST /api/shutdown  서버 끄기(이 컴퓨터에서만)
+  서재 검색·인용·감시 폴더: app/library_api.py(/api/search, /api/docs/{id}/citations, /api/graph, /api/watch …)
+  설정 network_lookups(참고문헌 DOI를 Crossref로 찾기, 기본 켬. 환경 변수 PAPERPARSE_OFFLINE=1이면 기본 끔)
 """
 from __future__ import annotations
 
@@ -44,7 +46,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__, gpu, mineru, pipeline
 from ..arxiv import parse_id
-from ..core.registry import exporter, names
+from ..core.registry import exporter_info
 from ..errors import InputNotFound, PaperparseError, UnsupportedInput
 from ..home import home as default_home
 from ..jobs.queue import STAGE_LABELS, JobQueue
@@ -53,13 +55,9 @@ from ..jobs.store import FINAL, Store, new_id, now
 
 WEB = Path(__file__).parent / "web"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
-API_OPTIONS = ("formats", "source", "fix", "ocr_mode", "fetch_pdf")
+API_OPTIONS = ("formats", "source", "fix", "ocr_mode", "fetch_pdf", "network_lookups")
 MAX_UPLOAD = 512 * 1024 * 1024
 
-FORMAT_FALLBACK = {  # 출력기가 label 같은 속성을 아직 갖지 않을 때
-    "markdown": ("Markdown", ".md", "본문 paper.md, 참고문헌 references.md, 그림 images/"),
-    "document_json": ("문서 JSON(IR)", ".json", "블록·쪽·좌표·표 셀·경고. 앱의 결과 화면과 다른 출력기의 입력"),
-}
 
 for ext, mt in ((".js", "text/javascript"), (".mjs", "text/javascript"), (".css", "text/css"), (".md", "text/markdown"),
                 (".json", "application/json"), (".svg", "image/svg+xml"), (".woff2", "font/woff2"),
@@ -117,39 +115,69 @@ def tool_state() -> dict:
     return {"mineru": {"path": str(exe), "found": found}, "pandoc": {"path": pandoc, "found": bool(pandoc)}}
 
 
+FORMAT_ORDER = ("markdown", "document_json", "latex", "typst", "html", "docx", "json_chunks", "assets", "bibtex")
+
+
 def formats() -> list[dict]:
+    """출력기 등록부(exporter_info): label, extensions, description, when, tools, available, missing_tools, options."""
     out = []
-    order = list(pipeline.DEFAULT_FORMATS)
-    for n in sorted(names("exporter"), key=lambda n: (order.index(n) if n in order else len(order), n)):
-        e = exporter(n)
-        fb = FORMAT_FALLBACK.get(n, (n, None, ""))
-        out.append({"name": n, "label": getattr(e, "label", None) or fb[0],
-                    "extension": getattr(e, "extension", None) or fb[1],
-                    "description": getattr(e, "description", None) or fb[2],
-                    "default": n in pipeline.DEFAULT_FORMATS})
-    return out
+    for e in exporter_info():
+        e = dict(e)
+        e["options"] = {k: v for k, v in (e.get("options") or {}).items() if "callable" not in str(v.get("type"))}
+        e["extension"] = e["extensions"][0] if e["extensions"] else None
+        e["default"] = e["name"] in pipeline.DEFAULT_FORMATS
+        out.append(e)
+    rank = {n: i for i, n in enumerate(FORMAT_ORDER)}
+    return sorted(out, key=lambda e: (rank.get(e["name"], len(rank)), e["name"]))
+
+
+def offline_default() -> bool:
+    return os.environ.get("PAPERPARSE_OFFLINE", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def create_app(home: Path | None = None, *, runner=None, start_worker: bool = True,
-               allow_remote: bool = False) -> FastAPI:
+               allow_remote: bool = False, watch_interval: float = 3.0, watch_settle: float = 2.0) -> FastAPI:
+    from ..library import LibraryIndex
+    from ..watch import WatchService
+    from .library_api import mount as mount_library
+
     home = Path(home or default_home()).resolve()
     for sub in ("uploads", "docs", "jobs", "cache"):
         (home / sub).mkdir(parents=True, exist_ok=True)
     store = Store(home / "paperparse.sqlite")
     queue = JobQueue(store, home, runner)
+    index = LibraryIndex(home / "library.sqlite")
     started = now()
+
+    def lookups_enabled() -> bool:
+        v = store.settings().get("network_lookups")
+        return (not offline_default()) if v is None else bool(v)
+
+    watch = WatchService(home, store, queue, interval=watch_interval, settle=watch_settle,
+                         lookups_default=lookups_enabled)
+    queue.listeners.append(lambda kind, data: index.index_record(data) if kind == "document" else None)
+    queue.listeners.append(watch.on_queue_event)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        try:
+            app.state.index_sync = index.sync(store.list_documents())  # 예전 문서도 색인(바뀐 것만)
+        except Exception as e:  # noqa: BLE001
+            app.state.index_sync = {"error": f"{type(e).__name__}: {e}"}
         if start_worker:
             queue.start()
+            watch.start()
         yield
+        watch.stop()
         queue.stop()
+        watch.close()
+        index.close()
         store.close()
 
     app = FastAPI(title="paperparse", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url="/api/openapi.json")
     app.state.home, app.state.store, app.state.queue, app.state.server = home, store, queue, None
+    app.state.index, app.state.watch = index, watch
     app.state.shutdown_requested = False
 
     # 오류와 지킴 ------------------------------------------------------------
@@ -205,7 +233,7 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
         for k in ("source", "ocr_mode"):
             if raw.get(k) not in (None, ""):
                 o[k] = str(raw[k])
-        for k in ("fix", "fetch_pdf"):
+        for k in ("fix", "fetch_pdf", "network_lookups"):
             if raw.get(k) not in (None, ""):
                 o[k] = _bool(raw[k])
         make_options(o, home)  # 검사만(InvalidOption, UnknownComponent → 400)
@@ -351,7 +379,9 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
     def health():
         return {"ok": True, "version": __version__, "python": platform.python_version(), "pid": os.getpid(),
                 "home": str(home), "started": started, **tool_state(), "gpu": gpu.state(home),
-                "queue": store.counts(), "current_job": queue.current, "stage_labels": STAGE_LABELS}
+                "queue": store.counts(), "current_job": queue.current, "stage_labels": STAGE_LABELS,
+                "network_lookups": lookups_enabled(), "watch": {"running": watch.running, "folders": len(watch.folders())},
+                "index": index.stats()}
 
     @app.get("/api/formats")
     def api_formats():
@@ -372,6 +402,8 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             inputs, opts = await form_inputs(form)
         if not inputs:
             raise ApiError(400, "no_input", "PDF 파일이나 arXiv ID를 하나 이상 넣어 주세요")
+        if "network_lookups" not in opts and lookups_enabled():
+            opts["network_lookups"] = True
         return queue.submit(inputs, opts)
 
     @app.get("/api/jobs")
@@ -449,12 +481,22 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/docs")
-    def list_docs(limit: int = 1000, q: str | None = None):
+    def list_docs(limit: int = 1000, q: str | None = None, route: str | None = None, sort: str = "created",
+                  order: str | None = None):
         docs = store.list_documents(limit=limit)
-        if q:  # 간단한 제목·slug 거르기(본문 검색은 M5)
+        if q:  # 제목·slug 거르기(본문은 /api/search)
             ql = q.lower()
             docs = [d for d in docs if ql in (d.get("title") or "").lower() or ql in d["slug"].lower()]
-        return {"docs": docs, "search": {"fulltext": False}}
+        if route:
+            docs = [d for d in docs if d.get("route") in route.split(",")]
+        keys = {"created": lambda d: d.get("created") or "", "updated": lambda d: d.get("updated") or d.get("created") or "",
+                "title": lambda d: (d.get("title") or d["slug"]).lower(), "route": lambda d: d.get("route") or "",
+                "tokens": lambda d: (d.get("tokens") or {}).get("paper") or 0, "pages": lambda d: d.get("pages") or 0}
+        if sort not in keys:
+            raise ApiError(400, "invalid_option", f"sort는 {'|'.join(keys)}", option="sort")
+        desc = (order or ("asc" if sort in ("title", "route") else "desc")) == "desc"
+        docs.sort(key=keys[sort], reverse=desc)
+        return {"docs": docs, "search": {"fulltext": True, "endpoint": "/api/search"}}
 
     @app.get("/api/docs/{did}")
     def get_doc(did: str, document: bool = True):
@@ -540,6 +582,8 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             raise ApiError(409, "doc_busy", "이 문서를 다시 만드는 작업이 있다(먼저 취소)", job=active[0]["id"])
         shutil.rmtree(doc_dir(doc), ignore_errors=True)
         store.delete_document(did)
+        index.remove(did)
+        watch.db.set_library(did, None)
         return {"ok": True, "deleted": did}
 
     @app.get("/api/settings")
@@ -567,9 +611,12 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             threading.Timer(0.3, lambda: setattr(srv, "should_exit", True)).start()
         return {"ok": True, "message": "서버를 끈다"}
 
+    mount_library(app, store=store, queue=queue, index=index, watch=watch, lookups_enabled=lookups_enabled,
+                  ApiError=ApiError)
+
     # 화면 ------------------------------------------------------------------
     @app.get("/", include_in_schema=False)
-    def index():
+    def index_page():
         return FileResponse(WEB / "index.html", media_type="text/html; charset=utf-8",
                             headers={"Cache-Control": "no-cache"})
 

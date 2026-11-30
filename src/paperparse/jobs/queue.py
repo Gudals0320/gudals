@@ -4,6 +4,8 @@
 - ctx.emit(ev)는 진행 알림(core.progress 꼴)을 받아 작업의 진행 상태(progress)와 메모리 속 알림 목록(SSE용)에 넣는다.
   취소를 요청한 작업이면 emit이 Cancelled를 던진다(파이프라인의 다음 알림에서 멈춘다. MinerU가 도는 중이면 그것이 끝난 뒤).
 - MinerU는 mineru.run 안에서 GPU 잠금(gpu.lock)을 잡는다. 기다리는 동안 진행 상태는 gpu_wait, 취소하면 바로 멈춘다.
+- listeners: fn(kind, data)를 넣으면 문서를 서재에 넣을 때("document", 문서 기록)와 작업이 끝날 때("job", 작업)에 부른다
+  (서재 색인, 감시 폴더의 결과 복사).
 """
 from __future__ import annotations
 
@@ -107,6 +109,7 @@ class JobQueue:
         self._stop = False
         self._thread: threading.Thread | None = None
         self.current: str | None = None
+        self.listeners: list[Callable[[str, dict], None]] = []
         self.recovered = store.recover()
 
     # 바깥에서 부르는 것 ------------------------------------------------------
@@ -191,6 +194,13 @@ class JobQueue:
                 self.closed.discard(old)
             self.cond.notify_all()
 
+    def _notify(self, kind: str, data: dict) -> None:
+        for fn in list(self.listeners):
+            try:
+                fn(kind, data)
+            except Exception:  # noqa: BLE001  듣는 쪽의 실패가 작업을 막지 않게
+                traceback.print_exc()
+
     def _close(self, jid: str) -> None:
         with self.cond:
             self.closed.add(jid)
@@ -255,13 +265,14 @@ class JobQueue:
                 self._cancel.discard(jid)
         for rec in ctx.data.get("documents", []):  # runner가 서재 폴더에 옮긴 문서(취소돼도 이미 옮긴 것)
             try:
-                self.store.put_document(rec)
+                self._notify("document", self.store.put_document(rec))
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
         snap = tracker.snapshot()
         if status == "done":
             snap.update(percent=100, stage="end", label=STAGE_LABELS["end"])
         final = self.store.finish_job(jid, status, result=result, error=error, progress=snap)
+        self._notify("job", final)
         self._append(jid, {"type": "end", **make_event("end", (error or {}).get("message", "끝"), status=status),
                            "job": final, "progress": snap})
         self._close(jid)
