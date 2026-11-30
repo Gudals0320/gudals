@@ -1,0 +1,131 @@
+"""Document → paper.md, references.md, images/.
+
+- 머리말(제목, 출처, 쪽 수, 참고문헌 수, 경고 수), 쪽마다 <!-- p.N -->(그 쪽의 첫 블록 앞, 각주는 쪽 표시를 만들지 않는다).
+- 수식은 $$…$$, 표는 HTML/파이프 표 그대로, 그림은 ![](주소). 각주는 '> 글'(MinerU) 또는 '[^n]: 글'(번호가 있으면).
+- 참고문헌은 references.md로, 본문에는 references 블록 자리에 안내 한 줄.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ..core.document import FURNITURE, Block, Document
+from ..core.registry import register
+
+
+def pointer(doc: Document) -> str:
+    return f"*References: {len(doc.references)} entries in references.md*" if doc.references else ""
+
+
+def render_block(b: Block, doc: Document | None = None, content: str | None = None) -> str:
+    """블록 하나의 Markdown. content를 주면 블록 글 대신 쓴다(쪽 조각 그리기)."""
+    if "md" in b.extra and content is None:
+        return b.extra["md"]
+    c = b.content if content is None else content
+    t = b.type
+    if t in ("title", "heading"):
+        return "#" * (b.level or (1 if t == "title" else 2)) + " " + c
+    if t == "equation":
+        return f"$$\n{c}\n$$" if c else ""
+    if t == "figure":
+        return f"![]({c})" if c else ""
+    if t == "code":
+        if not c or b.extra.get("sub_type") == "algorithm":
+            return c
+        return f"~~~\n{c}\n~~~"
+    if t == "footnote":
+        return f"[^{b.label}]: {c}" if b.label else f"> {c}"
+    if t == "references":
+        return pointer(doc) if doc is not None else ""
+    if t in FURNITURE:
+        return ""
+    return c
+
+
+def body_parts(doc: Document, *, page_anchors: bool = True) -> list[str]:
+    parts: list[str] = []
+    anchored: int | None = None
+    group = object()
+    for b in doc.blocks:
+        if b.type in FURNITURE:
+            continue
+        if b.type == "footnote":
+            text = render_block(b, doc)
+            g = b.extra.get("group", id(b))
+            if parts and g == group and text:
+                parts[-1] += "\n" + text
+            elif text:
+                parts.append(text)
+                group = g
+            continue
+        group = object()
+        if page_anchors and b.page is not None and b.page != anchored:
+            parts.append(f"<!-- p.{b.page} -->")
+            anchored = b.page
+        parts.append(render_block(b, doc))
+    return [p for p in parts if p]
+
+
+def body(doc: Document, *, page_anchors: bool = True) -> str:
+    return "\n\n".join(body_parts(doc, page_anchors=page_anchors)).strip() + "\n"
+
+
+def source_line(doc: Document) -> str:
+    m = doc.meta
+    if m.route == "arxiv-html":
+        return f"arXiv {m.arxiv_id} (arXiv HTML/LaTeXML)"
+    mi = m.tools.get("mineru", {})
+    name = Path(m.pdf).name if m.pdf else Path(m.input or "").name
+    return f"{name} (MinerU {mi.get('version', '?')} {mi.get('tier', '')}, {mi.get('parse_mode', '')})"
+
+
+def front_matter(doc: Document) -> str:
+    lines = ["---"]
+    if doc.meta.title:
+        lines.append("title: " + json.dumps(doc.meta.title, ensure_ascii=False))
+    lines.append(f"source: {source_line(doc)}")
+    if doc.meta.pages and doc.meta.route != "arxiv-html":
+        lines.append(f"pages: {doc.meta.pages}")
+    if doc.references:
+        lines.append(f"references: references.md ({len(doc.references)})")
+    if doc.warnings:
+        lines.append(f"warnings: {len(doc.warnings)} (meta.json)")
+    lines.append("---")
+    return "\n".join(lines) + "\n\n"
+
+
+def paper(doc: Document) -> str:
+    return front_matter(doc) + body(doc)
+
+
+def references(doc: Document) -> str | None:
+    if not doc.references:
+        return None
+    return "# References\n\n" + "\n".join(f"- {r.text}" for r in doc.references) + "\n"
+
+
+def images(doc: Document) -> list[str]:
+    """본문에 나오는 그림 자산 이름(차례대로, URL 제외)."""
+    return [b.content for b in doc.blocks if b.type == "figure" and b.content and doc.asset(b.content)]
+
+
+@register("exporter", "markdown")
+def export(doc: Document, outdir: Path, ctx=None) -> dict:
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "paper.md").write_text(paper(doc), encoding="utf-8")
+    refs = references(doc)
+    rpath = outdir / "references.md"
+    if refs is not None:
+        rpath.write_text(refs, encoding="utf-8")
+    elif rpath.exists():
+        rpath.unlink()
+    written = []
+    for name in images(doc):
+        data = doc.asset(name).read()
+        if data:
+            (outdir / name).parent.mkdir(parents=True, exist_ok=True)
+            (outdir / name).write_bytes(data)
+            if str(outdir / name) not in written:
+                written.append(str(outdir / name))
+    return {"paper": str(outdir / "paper.md"), "references": str(rpath) if refs is not None else None,
+            "images": written}
