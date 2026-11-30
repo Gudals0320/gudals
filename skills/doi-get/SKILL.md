@@ -1,6 +1,6 @@
 ---
 name: doi-get
-description: 논문을 찾다가 초록·출판사 페이지만 보이고 원문 PDF에 닿지 못하면, 묻지 않고 DOI로 기관 인증(한양대)·오픈 액세스를 거쳐 PDF를 받아 온다. 웹 검색·WebFetch 중 페이월, "Access through your institution", "Buy article", 초록만 있는 페이지를 만났을 때, 또는 사용자가 DOI를 주며 받아 달라고 할 때 쓴다. Use during paper research when only the abstract or a paywalled landing page is reachable: get the DOI and fetch the full-text PDF right away.
+description: 논문 본문이 필요하면 DOI를 찾은 즉시 묻지 않고 doi-get으로 원문 PDF를 받아 온다(한양대 기관 인증·오픈 액세스 자동). 출판사 페이지를 열어 보거나 insane-search·WebFetch·OpenAlex·Semantic Scholar 등에서 초록을 긁기 전에 먼저 쓴다(공개 논문이면 doi-get이 공개본을 받는다). 사용자가 방법·결과·그림·표·정확한 수치를 묻거나 "원문 기준"을 말하면, 유명한 논문이라도 기억이나 초록으로 답하지 말고 이것으로 원문을 연다. 사용자가 DOI를 주며 받아 달라고 할 때도. Use as soon as a DOI is known and the paper body is needed: fetch the PDF first, before scraping publisher pages or abstract APIs, and instead of answering from memory.
 ---
 
 # doi-get: 초록에서 멈추지 않는다
@@ -9,7 +9,8 @@ description: 논문을 찾다가 초록·출판사 페이지만 보이고 원문
 
 ## 언제
 
-- 사용자가 방법·수치·결과·그림처럼 **초록 너머의 내용**을 원하는데 원문이 막혀 있다(페이월, 기관 로그인 요구, 초록만 있는 페이지, WebFetch 403).
+- 사용자가 방법·수치·결과·그림처럼 **초록 너머의 내용**을 원하는데 원문이 막혀 있다(페이월, 기관 로그인 요구, 초록만 있는 페이지, WebFetch 403). DOI를 찾으면 출판사 페이지가 막혔는지 확인하러 가지 말고 바로 쓴다. 초록 사본을 찾아 다른 사이트를 돌지 않는다.
+- 사용자가 "원문 기준"으로, 또는 그림·표·정확한 수치를 묻는다. 유명한 논문이라도 기억으로 답하지 않고 원문을 받아 확인한다.
 - 사용자가 DOI나 doi.org 주소를 주며 받아 달라고 한다.
 - 쓰지 않을 때: 초록만으로 답이 되는 질문(제목·저자·연도·한 줄 요지), 이미 열리는 공개 PDF 링크를 찾았을 때.
 
@@ -23,7 +24,7 @@ description: 논문을 찾다가 초록·출판사 페이지만 보이고 원문
 ```
 doi-get <DOI> --json -o <저장 폴더>/
 ```
-- 저장 폴더: 사용자가 정한 곳 > 지금 프로젝트의 논문 폴더(`papers/`, `refs/` 같은 것이 있으면) > `-o`를 빼서 기본 다운로드 폴더. 끝의 `/`가 있으면 그 안에 제목 이름으로 저장된다.
+- 저장 폴더: 사용자가 정한 곳 > 작업 폴더에 **이미 있는** 논문 폴더(`papers/`, `refs/`, `literature/` 등. `ls`로 폴더까지 확인한다. Glob은 빈 폴더를 보이지 않는다) > `-o`를 빼서 기본 다운로드 폴더. 새 폴더를 지어내지 않는다. 끝의 `/`가 있으면 그 안에 제목 이름으로 저장된다.
 - 몇십 초 걸릴 수 있다(로그인, 출판사 페이지). 기다리는 동안 다른 검색을 이어 가도 된다.
 - `doi-get --version`이 실패하면 설치돼 있지 않다. 아래 "설치"를 사용자에게 한 번 알리고 초록으로 계속한다.
 

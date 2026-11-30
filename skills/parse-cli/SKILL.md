@@ -1,6 +1,6 @@
 ---
 name: parse-cli
-description: 논문·문서 PDF를 Markdown으로 바꿔 오래 보존하고 싸게 다시 읽게 한다. 사용자가 md로 저장·변환·일괄 변환을 요청하면 바로 실행하고(PDF 폴더 일괄 처리 포함), 같은 PDF를 거듭 읽거나 오래 두고 쓸 자료로 보이면 변환을 먼저 제안한다. 한 번 훑고 끝날 PDF에는 쓰지 않는다. Use to convert/archive PDFs as Markdown on request, batch-convert PDF folders, or to suggest archiving a paper that will be read repeatedly.
+description: 논문·문서 PDF를 Markdown으로 바꿔 서재에 보존하고 싸게 다시 읽게 한다. (1) 사용자가 md로 저장·변환·일괄 변환을 요청하면 바로 실행한다(PDF 폴더 일괄 처리 포함). (2) 이미 한 번 읽은 PDF를 Read로 다시 열려 할 때, 또는 사용자가 그 논문으로 발표·랩미팅·리뷰·서베이·논문 작성·인용·구현을 준비하거나 특정 장·절·표를 거듭 찾아 읽을 때는, 답을 하면서 Markdown 보존을 한 줄로 제안한다. 한 번 훑고 끝날 PDF(서지 확인, 한 가지 질문)에는 쓰지 않는다. Use to convert/archive PDFs as Markdown on request or in batch, and to suggest archiving when a PDF is being re-read or prepared for a talk, review, citation or writing.
 ---
 
 # parse-cli: 오래 둘 논문을 Markdown으로
@@ -24,7 +24,7 @@ PDF를 Markdown으로 바꾸면 서재에 남아 다음부터는 절·쪽 단위
 - doi-get 스킬로 받은 논문을 사용자가 깊이 다루려 한다.
 
 ### 제안하는 법
-한 줄로, 비용과 얻는 것을 함께 말한다. 예: "이 논문을 Markdown으로 저장해 둘까요? arXiv 논문이라 몇 초면 되고, 이후엔 절 단위로 바로 다시 읽을 수 있어요." (GPU 경로면 "약 N분", N = 쪽 수 × 2초 ÷ 60) 한 대화에서 같은 자료로 두 번 묻지 않고, 거절하면 Read로 계속한다.
+지금 질문에는 평소처럼(Read로) 답하고, 답 끝에 한 줄로 제안한다. 비용과 얻는 것을 함께 말한다. 예: "이 논문을 Markdown으로 저장해 둘까요? arXiv 논문이라 몇 초면 되고, 이후엔 절 단위로 바로 다시 읽을 수 있어요." (GPU 경로면 "약 N분", N = 쪽 수 × 2초 ÷ 60) 한 대화에서 같은 자료로 두 번 묻지 않고, 거절하면 Read로 계속한다.
 
 ## 실행
 
