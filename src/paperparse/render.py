@@ -15,7 +15,7 @@ from .util import slim_html
 SKIP = {"page_number", "header", "footer", "aside_text"}
 REF_TITLE = re.compile(r"^\W*(references|bibliography|literature cited|works cited|참고\s*문헌)\W*$", re.I)
 # 출판사가 앞에 붙이는 표지(IOP 등): 본문이 아니다.
-COVER_MARKERS = (("to cite this article", "you may also like"),)
+COVER_MARKERS = (("to cite this article", "you may also like"), ("to cite this article", "view the article online"))
 ARXIV_STAMP = re.compile(r"arXiv:\s*([a-z\-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(v\d+)?", re.I)
 
 
@@ -53,7 +53,8 @@ def _join_continued(prev: str, nxt: str) -> str:
 
 
 def is_cover(page: dict) -> bool:
-    text = " ".join((b.get("content") or "") for b in page.get("blocks", [])).lower()
+    text = " ".join((b.get("content") or "") for b in page.get("blocks", []))
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).lower()  # [article online](url) → article online
     return any(all(m in text for m in group) for group in COVER_MARKERS)
 
 

@@ -57,3 +57,6 @@ def test_cover_page_dropped():
     ]}
     md = render(sc).markdown
     assert "cite this article" not in md and md.startswith("<!-- p.2 -->")
+    # 'You may also like' 없이 광고만 붙은 IOP 표지(2012년 판 등)
+    sc["pages"][0]["blocks"] = [block("text", "To cite this article: M Andrasch et al 2012"), block("text", "View the [article online](https://doi.org/x) for updates and enhancements.")]
+    assert render(sc).markdown.startswith("<!-- p.2 -->")
