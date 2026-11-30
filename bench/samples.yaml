@@ -26,5 +26,5 @@ papers:
     pdf: D:/workspace/hyu/plasma-ic-pbl/work/v6/r1/1991_Haverlag_negative_ion_CF4_photodetachment_JAP.pdf
     kind: 1991 저널(스캔 여부 확인)
   - id: ko-report-2026
-    pdf: ${PAPERPARSE_KO_REPORT}
+    pdf: ${PAPERPARSE_KO_REPORT}   # 로컬 한국어 LaTeX 보고서(공개하지 않는 파일, 환경 변수로 경로를 준다)
     kind: 한국어 LaTeX 보고서
