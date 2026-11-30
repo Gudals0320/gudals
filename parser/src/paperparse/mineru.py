@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -88,27 +90,75 @@ def _kill_tree(proc) -> None:
     proc.wait()
 
 
+def _stage(pdfs: list[Path], tmp: Path) -> dict[Path, Path]:
+    """입력을 짧은 임시 폴더에 짧은 이름(in0.pdf, in1.pdf …)으로 걸어 둔다(하드링크, 안 되면 복사)."""
+    staged = {}
+    for i, p in enumerate(pdfs):
+        s = tmp / f"in{i}{p.suffix.lower()}"
+        try:
+            os.link(p, s)
+        except OSError:
+            try:
+                shutil.copy2(p, s)
+            except OSError as e:
+                raise MinerUError(f"입력을 작업 폴더로 옮기지 못했다({e}): {p}", pdf=str(p)) from e
+        staged[p] = s
+    return staged
+
+
+def _move(src: Path, dst: Path) -> None:
+    try:
+        os.replace(src, dst)
+    except OSError:  # 다른 드라이브
+        shutil.copy2(src, dst)
+
+
 def run(pdfs: list[Path], outdir: Path, *, exe: Path | None = None, tier: str = "standard",
         ocr_mode: str = "auto", pages: str | None = None, log_name: str = "mineru.log",
         on_tick: Callable[[dict], None] | None = None, tick: float = 5.0) -> dict[Path, Path]:
-    """PDF 여러 개를 한 프로세스로 처리한다(모델 적재 1회). {pdf: zip 경로}를 돌려준다.
+    """PDF 여러 개를 한 프로세스로 처리한다(모델 적재 1회). {pdf: zip 경로}를 돌려준다(zip은 outdir/in<i>.zip).
     on_tick({elapsed, pages_done, pages_total, step})를 tick초마다 부른다(GPU 잠금을 잡은 뒤). on_tick이 예외를 던지면
-    (작업 취소) MinerU 프로세스를 끝내고 그 예외를 다시 던진다."""
+    (작업 취소) MinerU 프로세스를 끝내고 그 예외를 다시 던진다.
+    mineru-kit은 결과를 -o 폴더 안 임시 폴더와 <입력 stem>.zip으로 쓴다. 깊은 작업 폴더나 긴 파일 이름이면 Windows 경로
+    한도(260자)를 넘겨 실패하므로, 짧은 임시 폴더에서 짧은 이름으로 돌리고 zip만 outdir로 옮긴다. 기록은 outdir에 남는다."""
     outdir.mkdir(parents=True, exist_ok=True)
     stems = [p.stem for p in pdfs]
-    if len(set(stems)) != len(stems):
-        raise MinerUError("같은 파일 이름(stem)의 PDF가 한 번에 들어왔다: " + ", ".join(stems))
-    target = outdir / f"{pdfs[0].stem}.zip" if len(pdfs) == 1 else outdir
-    cmd = [str(exe or default_exe()), "parse", *map(str, pdfs), "-o", str(target), "-f", "zip", "--tier", tier]
-    if ocr_mode != "auto":
-        cmd += ["--ocr-mode", ocr_mode]
-    if pages:
-        cmd += ["-p", pages]
-    env = os.environ | {"MINERU_TELEMETRY_DISABLED": "1", "PYTHONUTF8": "1", "TRITON_DEFAULT_FP_FUSION": "1",
-                        "HF_HUB_DISABLE_TELEMETRY": "1"}
+    if len(set(pdfs)) != len(pdfs):
+        raise MinerUError("같은 PDF가 한 번에 두 번 들어왔다: " + ", ".join(stems))
+    for i in range(len(pdfs)):  # 앞 실행이 남긴 zip(이번에 실패한 것을 묵은 결과로 잡지 않게)
+        (outdir / f"in{i}.zip").unlink(missing_ok=True)
     # GPU는 한 프로세스만: 서버 대기열과 CLI가 같은 잠금 파일(<PAPERPARSE_HOME>/gpu.lock)을 기다린다
     counts = [page_count(p) for p in pdfs]
     total = sum(counts) if counts and all(c is not None for c in counts) else None
+    env = os.environ | {"MINERU_TELEMETRY_DISABLED": "1", "PYTHONUTF8": "1", "TRITON_DEFAULT_FP_FUSION": "1",
+                        "HF_HUB_DISABLE_TELEMETRY": "1"}
+    tmp = Path(tempfile.mkdtemp(prefix="pp-mineru-"))
+    try:
+        staged = _stage(pdfs, tmp)
+        names = [staged[p] for p in pdfs]
+        target = names[0].with_suffix(".zip") if len(names) == 1 else tmp
+        cmd = [str(exe or default_exe()), "parse", *map(str, names), "-o", str(target), "-f", "zip", "--tier", tier]
+        if ocr_mode != "auto":
+            cmd += ["--ocr-mode", ocr_mode]
+        if pages:
+            cmd += ["-p", pages]
+        rc = _run_locked(cmd, env, outdir, log_name, stems, total, on_tick, tick)
+        result = {}
+        for i, p in enumerate(pdfs):
+            z = staged[p].with_suffix(".zip")
+            if z.exists():
+                _move(z, outdir / f"in{i}.zip")
+                result[p] = outdir / f"in{i}.zip"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if not result:
+        raise MinerUError(f"MinerU 실패(exit {rc}). 기록: {outdir / log_name}", exit_code=rc, log=str(outdir / log_name))
+    return result
+
+
+def _run_locked(cmd: list[str], env: dict, outdir: Path, log_name: str, stems: list[str], total: int | None,
+                on_tick: Callable[[dict], None] | None, tick: float) -> int:
+    """GPU 잠금을 잡고 mineru-kit을 돌려 종료 코드를 돌려준다(on_tick이 던지면 프로세스를 끝내고 다시 던진다)."""
     with gpu.lock(f"mineru {', '.join(stems)[:200]}"), \
             open(outdir / log_name, "w", encoding="utf-8", errors="replace") as fh:
         try:
@@ -133,10 +183,7 @@ def run(pdfs: list[Path], outdir: Path, *, exe: Path | None = None, tier: str = 
         except BaseException:
             _kill_tree(proc)
             raise
-    result = {p: outdir / f"{p.stem}.zip" for p in pdfs if (outdir / f"{p.stem}.zip").exists()}
-    if not result:
-        raise MinerUError(f"MinerU 실패(exit {rc}). 기록: {outdir / log_name}", exit_code=rc, log=str(outdir / log_name))
-    return result
+    return rc
 
 
 def load(zip_path: Path) -> dict:
