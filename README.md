@@ -9,6 +9,8 @@
 
 ## Claude Code 플러그인으로
 
+공식 플러그인 마켓플레이스에는 올리지 않았다. 이 저장소 자체를 마켓플레이스로 더해 설치한다.
+
 ```
 /plugin marketplace add Gudals0320/gudals
 /plugin install gudals@gudals
@@ -36,5 +38,4 @@ uv tool install "git+https://github.com/Gudals0320/gudals#subdirectory=parser"
 
 ## 저장소
 
-- 두 도구는 원래 따로 개발한 저장소([Gudals0320/doi-get](https://github.com/Gudals0320/doi-get), [Gudals0320/parse-cli](https://github.com/Gudals0320/parse-cli))이고, 커밋 이력을 그대로 둔 채 이 저장소의 하위 폴더로 합쳤다(`git subtree`).
-- 원래 저장소도 계속 쓸 수 있다. `scripts/sync-mirrors.sh`가 하위 폴더의 이력을 그 저장소로 밀어 올린다.
+- 두 도구는 원래 따로 개발한 저장소였고, 커밋 이력을 그대로 둔 채 이 저장소의 하위 폴더로 합쳤다(`git subtree`). 이제 이 저장소에서만 관리한다.
