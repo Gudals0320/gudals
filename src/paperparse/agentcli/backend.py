@@ -24,7 +24,8 @@ from .library import Library, sha256_file, same_path, tree_hash, summary
 
 DEFAULT_URL = "http://127.0.0.1:8765/"
 ENV_PDF_KINDS = ("pdf", "image", "office")
-DEFAULT_RATE = 2.0  # s/page for MinerU when the library has no history yet (RTX 4060, standard tier, batch share)
+DEFAULT_RATE = 3.0  # s/page for MinerU when the library has no history yet (RTX 4060, standard tier)
+DEFAULT_OVERHEAD = 20.0  # s: MinerU model load per run (history-based rates already include their share)
 STAGE_EN = {"queued": "queued", "start": "starting", "plan": "checking inputs", "arxiv": "arXiv",
             "mineru": "MinerU on GPU", "gpu_wait": "waiting for the GPU", "import": "reading MinerU output",
             "process": "checks and repairs", "export": "writing outputs", "done": "document done",
@@ -43,8 +44,9 @@ class Heartbeat:
     """Periodic progress lines on stderr (TTY or not) while a job runs and prints nothing else:
     stage, elapsed, MinerU pages done, queue position, GPU holder. At most one line per interval."""
 
-    def __init__(self, say: Callable[[str], None], lib: "Library", interval: float, rate: float | None = None):
-        self.say, self.lib, self.interval, self.rate = say, lib, interval, rate
+    def __init__(self, say: Callable[[str], None], lib: "Library", interval: float, rate: float | None = None,
+                 overhead: float = 0.0):
+        self.say, self.lib, self.interval, self.rate, self.overhead = say, lib, interval, rate, overhead
         self.t0 = self.last = time.monotonic()
         self.job: str | None = None
         self.ev: dict | None = None
@@ -102,11 +104,12 @@ class Heartbeat:
                     "starts when it ends")
         if st == "mineru" and "elapsed" in data:
             done, total = data.get("pages_done") or 0, data.get("pages_total")
-            s = f"progress: {el} s | MinerU on GPU {int(data['elapsed'])} s"
+            what = "MinerU re-reading flagged pages" if data.get("processor") == "repair" else "MinerU on GPU"
+            s = f"progress: {el} s | {what} {int(data['elapsed'])} s"
             if total:
                 s += f", pages {done}/{total} done"
                 if self.rate:
-                    left = max(0, int(self.rate * total - data["elapsed"]))
+                    left = max(0, int(self.overhead + self.rate * total - data["elapsed"]))
                     s += f", ~{left} s left" if left else ", finishing"
             step = data.get("step")
             if step:
@@ -432,7 +435,8 @@ class Work:
     quiet: bool = False
     log: Callable[[str], None] = field(default=lambda s: print(s, file=sys.stderr, flush=True))
     hb: Heartbeat | None = None
-    rate: float | None = None  # expected MinerU s/page (set by ensure from the library's history)
+    rate: float | None = None  # expected MinerU s/page (set by announce from the library's history)
+    overhead: float = 0.0  # expected fixed MinerU seconds per run (model load) when rate is the default
 
     @property
     def mode(self) -> str:
@@ -452,7 +456,7 @@ class Work:
             self.say(msg)
 
     def _heartbeat(self) -> Heartbeat:
-        return Heartbeat(self.say, self.lib, 0.0 if self.quiet else progress_interval(), self.rate)
+        return Heartbeat(self.say, self.lib, 0.0 if self.quiet else progress_interval(), self.rate, self.overhead)
 
     def network_lookups(self, crossref: bool | None) -> bool:
         if crossref is not None:
@@ -563,7 +567,11 @@ def announce(work: Work, items: list[Item], source: str) -> None:
         return
     rate, samples = work.lib.mineru_rate()
     work.rate = rate or DEFAULT_RATE
-    basis = f"median of {samples} earlier MinerU runs in this library" if samples else "typical for this GPU"
+    work.overhead = 0.0 if samples else DEFAULT_OVERHEAD
+    if samples:
+        basis = f"median of {samples} earlier MinerU conversions in this library, model load and re-checks included"
+    else:
+        basis = f"typical: ~{int(DEFAULT_OVERHEAD)} s model load + {DEFAULT_RATE:.0f} s/page; re-checking bad pages adds more"
     total = 0
     for it in gpu_items:
         if it.kind == "office":
@@ -572,12 +580,12 @@ def announce(work: Work, items: list[Item], source: str) -> None:
         n = 1 if it.kind == "image" else (mineru.page_count(Path(it.job_input["value"])) if it.kind == "pdf" else None)
         if n:
             total += n
-            work.say(f"{it.raw}: {n} page(s) -> MinerU on the local GPU, ~{work.rate:.1f} s/page expected "
-                     f"(~{int(n * work.rate)} s; {basis})")
+            work.say(f"{it.raw}: {n} page(s) -> MinerU on the local GPU, expect ~{int(work.overhead + n * work.rate)} s "
+                     f"({basis})")
         else:
             work.say(f"{it.raw}: MinerU on the local GPU, ~{work.rate:.1f} s/page expected ({basis})")
     if total and len(gpu_items) > 1:
-        work.say(f"MinerU batch: {total} pages, expect ~{int(total * work.rate)} s plus waiting for the GPU if it is busy. "
+        work.say(f"MinerU batch: {total} pages, expect ~{int(work.overhead + total * work.rate)} s plus waiting for the GPU if it is busy. "
                  f"Progress lines follow every {int(progress_interval()) or '-'} s")
 
 

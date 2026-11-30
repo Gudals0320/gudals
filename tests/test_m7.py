@@ -146,7 +146,7 @@ def test_heartbeat_lines(tmp_path):
     from paperparse.jobs.store import Store
 
     st = Store(tmp_path / "s.sqlite")
-    hb = Heartbeat(lambda s: None, _Lib(st), 15, rate=2.0)
+    hb = Heartbeat(lambda s: None, _Lib(st), 15, rate=2.0, overhead=0.0)
     hb.feed({"stage": "mineru", "level": "debug", "data": {"elapsed": 30.0, "pages_done": 10, "pages_total": 20,
                                                            "step": {"name": "VLM Predict", "n": 3, "total": 13}}})
     line = hb.line()
@@ -194,7 +194,7 @@ def test_convert_announces_mineru_time(capsys, tmp_path, monkeypatch):
                                                                         "error": {"code": "mineru_failed", "message": "x"}})
     main(["convert", str(pdf)])
     err = capsys.readouterr().err
-    assert "3 page(s) -> MinerU on the local GPU, ~2.0 s/page expected (~6 s; typical for this GPU)" in err
+    assert "3 page(s) -> MinerU on the local GPU, expect ~29 s (typical: ~20 s model load + 3 s/page" in err
 
 
 def test_tracker_shows_mineru_pages():
@@ -284,6 +284,33 @@ def test_mdselect_reads_both_anchor_forms():
 def test_web_view_shows_printed_page():
     js = (Path(__file__).parents[1] / "src/paperparse/app/web/docview.js").read_text(encoding="utf-8")
     assert "인쇄 ' + lab" in js and "d.notes" in js
+
+
+# QA: AIP Publishing cover pages -------------------------------------------------------------
+
+def test_aip_cover_page_dropped_and_title_fixed():
+    from paperparse.importers.mineru_pdf import from_structured
+    from paperparse.processors.covers import drop_covers
+
+    sc = {"pages": [
+        {"page_idx": 0, "blocks": [block("doc_title", "RESEARCH ARTICLE | DECEMBER 07 2015"),
+                                   block("doc_title", "The sheath effect on the floating harmonic method"),
+                                   block("text", "Check for updates"), block("text", "https://doi.org/10.1063/1.4936347"),
+                                   block("paragraph_title", "Articles You May Be Interested In"),
+                                   block("text", "Compensation of the sheath effects in cylindrical floating probes")]},
+        {"page_idx": 1, "blocks": [block("doc_title", "[The sheath effect on the floating harmonic method]"
+                                                      "(http://dx.doi.org/10.1063/1.4936347)"),
+                                   block("text", "Body text."), block("page_number", "123503-1")]}]}
+    doc = drop_covers(from_structured(sc))
+    assert doc.pages[0].kind == "cover" and all(b.page == 2 for b in doc.blocks)
+    assert doc.meta.title == "The sheath effect on the floating harmonic method"
+
+
+def test_non_cover_first_page_kept():
+    from paperparse.processors.covers import is_cover_text
+
+    assert not is_cover_text("Introduction. Articles you may be interested in reading are cited below.")
+    assert is_cover_text("View Online Export Citation ... Articles You May Be Interested In ...")
 
 
 # A6: LaTeXML leftovers -------------------------------------------------------------------------
