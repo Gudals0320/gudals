@@ -103,7 +103,11 @@ def migrate_notes(store, home: Path) -> int:
         except (OSError, ValueError):
             continue
         real, notes = split_notes(meta.get("warnings") or [], meta.get("notes"))
+        counts = dict(rec.get("counts") or {}, warnings=len(real), notes=len(notes))
         if len(real) == len(meta.get("warnings") or []):
+            if counts != (rec.get("counts") or {}) and rec.get("counts") is not None:
+                store.put_document(dict(rec, counts=counts))  # 파일은 이미 옮겼는데 기록 수가 예전 그대로
+                n += 1
             continue
         meta.update(warnings=real, notes=notes)
         (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -122,7 +126,6 @@ def migrate_notes(store, home: Path) -> int:
             new = re.sub(r"(?m)^warnings: \d+ \(meta\.json\)\n", lambda _m: line, text, count=1)
             if new != text:
                 md.write_text(new, encoding="utf-8")
-        counts = dict(rec.get("counts") or {}, warnings=len(real), notes=len(notes))
         store.put_document(dict(rec, counts=counts))
         n += 1
     try:

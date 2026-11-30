@@ -131,6 +131,10 @@ def test_migrate_notes_rewrites_old_library(tmp_path):
     assert "warnings:" not in (d / "paper.md").read_text(encoding="utf-8")
     assert st.get_document("d1")["counts"] == {"warnings": 0, "notes": 1}
     assert migrate_notes(st, h) == 0  # once
+    # files already moved (another library opened the same folder) but this record still counts the old warning
+    (h / NOTES_MARK).unlink()
+    st.put_document({"id": "d1", "slug": "x", "out_dir": str(d), "counts": {"warnings": 1}})
+    assert migrate_notes(st, h) == 1 and st.get_document("d1")["counts"] == {"warnings": 0, "notes": 1}
     st.close()
 
 
