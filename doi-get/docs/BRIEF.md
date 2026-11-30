@@ -79,7 +79,7 @@ doi-get vault set|clear        # 자격증명 저장/삭제
 | 자격증명 | 환경변수 `DOIGET_HYU_ID`·`DOIGET_HYU_PASSWORD`가 있으면 그것, 없으면 OS 보안 저장소(Python `keyring`). `doi-get vault set`으로 넣고 입력은 화면에 보이지 않는다 | 리포 안 금고 파일은 커밋될 위험이 있고 배포하면 사용자마다 경로·권한이 다르다. 환경변수는 서버·CI용 |
 | 세션 쿠키 자리 | OS 사용자 설정 폴더(Windows `%APPDATA%\\doi-get\\session\\`) | 리포 밖이고 개인 권한으로만 읽힌다 |
 | 로그·출력 | 자격증명과 쿠키 값을 남기지 않는다(마스킹) | 유출 방지 |
-| 언어·배포 | Python 3.11 이상, 설치할 수 있는 패키지. GitHub 공개 저장소 `Gudals0320/doi-get`에 두고 PyPI에는 올리지 않는다. 저장소를 받아 `uv tool install .`로 설치한다 | 리포와 커밋 기록에 개인 값이 없는 것을 검사한 뒤 공개했다. 커밋의 작성자 이메일은 사용자의 공개 이메일이다 |
+| 언어·배포 | Python 3.11 이상, 설치할 수 있는 패키지. GitHub 공개 저장소 `Gudals0320/gudals`의 `doi-get/`에 두고 PyPI에는 올리지 않는다. 저장소를 받아 `doi-get/`에서 `uv tool install .`로 설치한다 | 리포와 커밋 기록에 개인 값이 없는 것을 검사한 뒤 공개했다. 커밋의 작성자 이메일은 사용자의 공개 이메일이다 |
 | 브라우저 설치 | 브라우저가 없으면 `ERROR`와 함께 doi-get이 깔린 파이썬으로 칠 설치 명령(`<파이썬 경로> -m playwright install chromium`)을 안내한다 | 패키지에 브라우저가 들어 있지 않고, pipx와 uv tool은 `playwright` 명령을 PATH에 두지 않는다 |
 | 설정 파일 | `~/.config/doi-get/config.toml`(Windows는 `%APPDATA%`). 캠퍼스 순서, 오픈 액세스 확인 사용 여부, 요청 속도 제한, 차단 대체 경로의 실제 브라우저(`fallback_browser`), 사람 확인 작은 창(`challenge_popup`), 다운로드 폴더(`download_dir`) | |
 | 기관 확장 | 기관마다 설정 파일 하나(`hanyang-seoul.toml`, `hanyang-erica.toml`)에 로그인 방식, 학외접속 주소 규칙, 판정 문구를 담는다 | 다른 학교를 코드 수정 없이 추가한다 |

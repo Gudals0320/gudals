@@ -4,7 +4,7 @@
 
 ## 지금
 
-열린 마일스톤이 없다. v0(M0~M5, M4B)와 v1의 PDF 저장(M6)이 main에 있고 GitHub 공개 저장소 `Gudals0320/doi-get`에 올라가 있다. 다음 일은 아래 목록에서 사용자가 고른다.
+열린 마일스톤이 없다. v0(M0~M5, M4B)와 v1의 PDF 저장(M6)이 main에 있고 GitHub 공개 저장소 `Gudals0320/gudals`의 `doi-get/`에 있다. 다음 일은 아래 목록에서 사용자가 고른다.
 
 ## 다음
 

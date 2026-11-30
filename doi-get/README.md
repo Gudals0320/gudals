@@ -13,8 +13,8 @@ DOI 하나를 넣으면 한양대학교 기관 인증(서울 백남학술정보�
 Python 3.11 이상과 uv가 필요하다. PyPI에는 올리지 않았으므로 저장소를 받아 설치한다.
 
 ```
-git clone https://github.com/Gudals0320/doi-get
-cd doi-get
+git clone https://github.com/Gudals0320/gudals
+cd gudals/doi-get
 uv tool install . --with-executables-from playwright
 playwright install chromium
 ```
