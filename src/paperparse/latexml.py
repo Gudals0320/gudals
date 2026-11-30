@@ -201,19 +201,33 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
         bib.replace_with(head)
         head.insert_after(hold(f"*References: {len(conv.references)} entries in references.md*", block=True))
 
-    # 각주: 본문에는 [^n], 내용은 문서 끝으로.
+    # 저자 칸의 \footnotemark(같은 각주를 다시 가리키는 표시일 뿐, 내용 없음): 걷는다
+    for note in art.select("span.ltx_note.ltx_role_footnotemark"):
+        note.decompose()
+    # 각주와 저자 \thanks: 본문에는 [^n], 내용은 문서 끝으로. 같은 표시·같은 글은 한 번만, 표시가 겹치면 번호를 덧붙인다.
     notes = []
-    for note in art.select("span.ltx_note.ltx_role_footnote"):
+    seen: dict[str, str] = {}
+    for note in art.select("span.ltx_note.ltx_role_footnote, span.ltx_note.ltx_role_thanks"):
         mark = note.select_one("sup.ltx_note_mark")
-        n = mark.get_text(strip=True) if mark else str(len(notes) + 1)
+        n = mark.get_text(strip=True) if mark else ""
+        n = n or str(len(notes) + 1)
         content = note.select_one("span.ltx_note_content")
         text = ""
         if content:
-            for s in content.select("sup.ltx_note_mark, span.ltx_tag_note"):
+            for s in content.select("sup.ltx_note_mark, span.ltx_tag_note, span.ltx_note_type"):
                 s.decompose()
             for m in content.select("math"):
                 m.replace_with(_inline(m))
             text = _text(content)
+        if seen.get(n) == text:
+            note.replace_with(hold(f"[^{n}]"))
+            continue
+        if n in seen:
+            k = 2
+            while f"{n}{k}" in seen:
+                k += 1
+            n = f"{n}{k}"
+        seen[n] = text
         notes.append((n, text))
         note.replace_with(hold(f"[^{n}]"))
 

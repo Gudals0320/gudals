@@ -452,6 +452,23 @@ def test_latexml_drops_error_spans_and_lone_macros():
     assert len(art.select("div.ltx_para")) == 1
 
 
+def test_latexml_author_thanks_become_footnotes():
+    from paperparse import latexml
+
+    html = ('<html><body><article class="ltx_document"><h1 class="ltx_title ltx_title_document">T</h1>'
+            '<div class="ltx_authors"><span class="ltx_creator ltx_role_author"><span class="ltx_personname">A. One'
+            '</span><span class="ltx_note ltx_role_thanks"><sup class="ltx_note_mark">†</sup><span class="ltx_note_outer">'
+            '<span class="ltx_note_content"><sup class="ltx_note_mark">†</sup><span class="ltx_note_type">thanks: </span>'
+            'Equal contribution.</span></span></span></span> <span class="ltx_creator ltx_role_author">'
+            '<span class="ltx_personname">B. Two<span class="ltx_note ltx_role_footnotemark"><sup class="ltx_note_mark">1'
+            '</sup><span class="ltx_note_outer"><span class="ltx_note_content"><sup class="ltx_note_mark">1</sup>'
+            '<span class="ltx_note_type">footnotemark: </span><span class="ltx_tag ltx_tag_note">1</span></span></span>'
+            '</span></span></span></div><div class="ltx_para"><p class="ltx_p">Body.</p></div></article></body></html>')
+    md = latexml.convert(html, "0000.00000").markdown
+    assert "thanks:" not in md and "footnotemark" not in md and "^1^" not in md
+    assert "[^†]: Equal contribution." in md and "A. One[^†]" in md
+
+
 @pytest.mark.skipif(not Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html").exists(),
                     reason="cached arXiv HTML")
 def test_arxiv_html_has_no_workshoptitle():
