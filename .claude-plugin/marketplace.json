@@ -1,0 +1,14 @@
+{
+  "name": "gudals",
+  "owner": {
+    "name": "Gudals0320"
+  },
+  "description": "Gudals0320의 Claude Code 플러그인",
+  "plugins": [
+    {
+      "name": "gudals",
+      "source": "./",
+      "description": "논문 도구 모음: DOI로 PDF 받기(doi-get), 논문·문서를 Markdown으로 읽기(parse-cli)"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "gudals",
+  "version": "0.1.0",
+  "description": "논문 도구 모음: DOI로 PDF 받기(doi-get), 논문·문서를 AI가 읽기 좋은 Markdown으로 바꾸기(parse-cli)",
+  "author": {
+    "name": "Gudals0320"
+  },
+  "homepage": "https://github.com/Gudals0320/gudals",
+  "repository": "https://github.com/Gudals0320/gudals",
+  "keywords": [
+    "paper",
+    "pdf",
+    "doi",
+    "arxiv",
+    "markdown",
+    "research"
+  ]
+}

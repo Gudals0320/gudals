@@ -1,0 +1,3 @@
+# 하위 프로젝트의 .gitignore가 각자 나머지를 맡는다
+.atrium/
+__pycache__/
