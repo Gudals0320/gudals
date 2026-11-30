@@ -97,7 +97,7 @@ Runner = Callable[[dict, JobContext], dict]
 
 
 class JobQueue:
-    def __init__(self, store: Store, home: Path, runner: Runner | None = None):
+    def __init__(self, store: Store, home: Path, runner: Runner | None = None, *, recover: bool = True):
         self.store, self.home = store, Path(home)
         if runner is None:
             from .runner import run_job as runner
@@ -110,7 +110,8 @@ class JobQueue:
         self._thread: threading.Thread | None = None
         self.current: str | None = None
         self.listeners: list[Callable[[str, dict], None]] = []
-        self.recovered = store.recover()
+        # recover=False: 서버가 아닌 쪽(parse-cli가 작업 하나를 제자리에서 돌릴 때)은 남의 running 작업을 건드리지 않는다
+        self.recovered = store.recover() if recover else []
 
     # 바깥에서 부르는 것 ------------------------------------------------------
     def start(self) -> "JobQueue":

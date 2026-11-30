@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 paperparse = "paperparse.cli:main"
+parse-cli = "paperparse.agentcli:main"
 
 [build-system]
 requires = ["hatchling"]

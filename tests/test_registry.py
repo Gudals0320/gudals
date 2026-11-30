@@ -23,7 +23,11 @@ def test_register_custom():
     def dummy(doc, outdir, ctx=None):
         return {}
 
-    assert registry.exporter("test_dummy") is dummy
+    try:
+        assert registry.exporter("test_dummy") is dummy
+    finally:  # 다른 시험(출력기 목록)이 가짜 출력기를 보지 않게
+        registry._REG["exporter"].pop("test_dummy", None)
+        registry._META["exporter"].pop("test_dummy", None)
 
 
 def test_detect_input(tmp_path):
