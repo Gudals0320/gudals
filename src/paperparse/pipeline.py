@@ -211,7 +211,9 @@ def process(doc: Document, route: str, ctx: Context, options: Options) -> Docume
     chain = options.chain(route)
     for i, name in enumerate(chain, 1):
         ctx.emit("process", level="debug", current=i, total=len(chain), processor=name)
+        t0 = time.perf_counter()
         doc = processor(name)(doc, ctx)
+        doc.extra.setdefault("timings", {})[name] = round(time.perf_counter() - t0, 2)  # meta.json timings
     return doc
 
 
@@ -233,6 +235,8 @@ def _finish(job: Job, doc: Document, out: Path, ctx: Context, options: Options, 
     paper = md_exporter.paper(doc)
     refs = [r.text for r in doc.references]
     job.meta.update(meta_update)
+    if doc.extra.get("timings"):  # 단계별 초: mineru(일괄 처리 몫), 처리기마다(repair는 MinerU 재처리 포함, crossref는 네트워크)
+        job.meta["timings"] = dict(doc.extra["timings"])
     job.meta["warnings"] = list(doc.warnings)
     if doc.notes:
         job.meta["notes"] = list(doc.notes)
@@ -420,6 +424,8 @@ def _mineru_doc(job: Job, zip_path: Path, sc: dict, out: Path, work: Path, optio
         ctx.emit("import", level="debug", importer="mineru_pdf")
         doc = importer("mineru_pdf")().load(zip_path, pdf=job.pdf, input=job.input, structured=sc)
     doc.meta.arxiv_id = job.arxiv_id or doc.meta.arxiv_id
+    if share_s:
+        doc.extra.setdefault("timings", {})["mineru"] = round(share_s, 2)
     job.result.sources["mineru_zip"] = str(zip_path)
     if job.pdf is not None:
         job.result.sources["pdf"] = str(job.pdf)

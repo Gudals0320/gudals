@@ -29,6 +29,7 @@ def _compare(expected: Path, got: Path) -> None:
     me, mg = _meta(expected), _meta(got)
     for m in (me, mg):
         m.pop("seconds", None)
+        m.pop("timings", None)
         m.pop("input", None)
     assert mg == me
     imgs = lambda d: sorted(p.name for p in (d / "images").glob("*")) if (d / "images").exists() else []

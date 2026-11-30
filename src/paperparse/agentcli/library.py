@@ -244,9 +244,12 @@ class Library:
         for rec in self.store.list_documents(limit=400):
             if rec.get("route") != "mineru" or not rec.get("pages"):
                 continue
-            s = self.meta(rec).get("seconds")
+            m = self.meta(rec)
+            s = m.get("seconds")
             if isinstance(s, (int, float)) and s > 0:
-                rates.append(s / rec["pages"])
+                s -= (m.get("timings") or {}).get("crossref", 0)  # network lookups are not GPU time
+                if s > 0:
+                    rates.append(s / rec["pages"])
             if len(rates) >= last:
                 break
         if not rates:
