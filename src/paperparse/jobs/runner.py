@@ -222,7 +222,7 @@ def run_job(job: dict, ctx: JobContext) -> dict:
         name = z.get("name") or Path(z.get("pdf") or z["value"]).stem
         slug = _unique(slugify(Path(name).stem), used)
         r = pipeline.convert_mineru_zip(z["value"], out, pdf=z.get("pdf"), options=options, progress=ctx.emit,
-                                        slug=slug)
+                                        slug=slug, input=z.get("input"))
         pairs.append((r, Path(z["value"])))
     docs: list[dict] = []
     ctx.data["partial"] = {"docs": docs}

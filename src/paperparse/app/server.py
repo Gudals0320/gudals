@@ -624,7 +624,7 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             if not zp.exists():
                 raise ApiError(409, "no_mineru_zip", "남겨 둔 MinerU 결과가 없다(arXiv 경로 문서)")
             inputs = [{"kind": "mineru_zip", "value": str(zp), "name": doc["slug"],
-                       "pdf": str(pdf) if pdf.exists() else None}]
+                       "pdf": str(pdf) if pdf.exists() else None, "input": doc.get("source_input")}]
         elif mode == "input":
             if src.get("arxiv_id") and opts.get("source") != "pdf" and (doc.get("route") == "arxiv-html" or not pdf.exists()):
                 inputs = [{"kind": "arxiv", "value": src["arxiv_id"], "name": src["arxiv_id"]}]

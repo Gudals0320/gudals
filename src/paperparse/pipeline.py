@@ -588,8 +588,10 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
 
 
 def convert_mineru_zip(zip_path: Path, out: Path, *, pdf: Path | None = None, options: Options | None = None,
-                       progress: ProgressFn | None = None, slug: str | None = None, **kw) -> DocResult:
-    """이미 있는 MinerU zip에서 다시 만든다(GPU 없이). pdf가 있으면 글자층 검사와 재처리(fix)에 쓴다."""
+                       progress: ProgressFn | None = None, slug: str | None = None, input: str | None = None,
+                       **kw) -> DocResult:
+    """이미 있는 MinerU zip에서 다시 만든다(GPU 없이). pdf가 있으면 글자층 검사와 재처리(fix)에 쓴다.
+    input: 처음 받은 입력(서재에서 다시 만들 때 원래 파일 이름을 지킨다. 없으면 pdf 또는 zip 경로)."""
     options = _options(options, kw)
     report = Reporter(progress)
     zip_path, out = Path(zip_path), Path(out)
@@ -599,8 +601,8 @@ def convert_mineru_zip(zip_path: Path, out: Path, *, pdf: Path | None = None, op
         raise InputNotFound(f"PDF가 없다: {pdf}", input=str(pdf))
     pdf = Path(pdf).resolve() if pdf else None
     name = pdf.stem if pdf else zip_path.stem
-    job = Job(str(pdf) if pdf else str(zip_path), pdf, arxiv.id_from_pdf(pdf) if pdf else None, slug or slugify(name),
-              kind="mineru_zip")
+    job = Job(input or (str(pdf) if pdf else str(zip_path)), pdf, arxiv.id_from_pdf(pdf) if pdf else None,
+              slug or slugify(name), kind="mineru_zip")
     job.meta.update(input=job.input)
     report("plan", level="debug", total=1, options=options.to_dict(), jobs=[{"input": job.input, "slug": job.slug}])
     try:

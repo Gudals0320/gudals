@@ -96,7 +96,8 @@ def source_line(doc: Document) -> str:
         what = f"arXiv {m.arxiv_id} e-print" if m.arxiv_id else Path(m.input or "").name
         return f"{what} (LaTeX 원본, pandoc {pv})"
     mi = m.tools.get("mineru", {})
-    name = Path(m.pdf).name if m.pdf else Path(m.input or "").name
+    # 받은 입력의 이름(서재에서 다시 만들면 m.pdf는 source/original.pdf라 이름이 없다)
+    name = Path(m.input).name if (m.input or "").lower().endswith(".pdf") or not m.pdf else Path(m.pdf).name
     return f"{name} (MinerU {mi.get('version', '?')} {mi.get('tier', '')}, {mi.get('parse_mode', '')})"
 
 
