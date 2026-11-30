@@ -2,11 +2,16 @@
 
 - 입력기: load(...) -> Document 를 가진 객체(이름, 받는 입력 형식 kinds).
 - 처리기: fn(doc, ctx) -> Document.
-- 출력기: fn(doc, outdir, ctx) -> {출력 이름: 경로 또는 경로 목록}.
+- 출력기: fn(doc, outdir, ctx, **옵션) -> {출력 이름: 경로 또는 경로 목록}.
+
+register(kind, name, **meta)의 meta는 UI·에이전트가 보는 설명이다. 출력기는 label(한국어), extensions, description(한국어 한 줄),
+when(형식을 고르는 에이전트를 위한 한 줄), tools(꼭 있어야 하는 외부 도구), optional_tools(있으면 쓰는 도구, 예: 컴파일),
+options({이름: {"type", "default", "description"}})를 둔다. exporter_info()가 도구가 있는지와 함께 돌려준다.
 """
 from __future__ import annotations
 
 import importlib
+import shutil
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,15 +21,19 @@ from ..errors import InputNotFound, UnknownComponent, UnsupportedInput
 
 KINDS = ("importer", "processor", "exporter")
 _REG: dict[str, dict[str, Any]] = {k: {} for k in KINDS}
+_META: dict[str, dict[str, dict]] = {k: {} for k in KINDS}
 _PACKAGES = {"importer": "paperparse.importers", "processor": "paperparse.processors", "exporter": "paperparse.exporters"}
 
 
-def register(kind: str, name: str | None = None) -> Callable:
+def register(kind: str, name: str | None = None, **meta: Any) -> Callable:
     if kind not in KINDS:
         raise ValueError(kind)
 
     def deco(obj):
-        _REG[kind][name or getattr(obj, "name", None) or obj.__name__] = obj
+        n = name or getattr(obj, "name", None) or obj.__name__
+        _REG[kind][n] = obj
+        if meta:
+            _META[kind][n] = meta
         return obj
 
     return deco
@@ -45,6 +54,42 @@ def get(kind: str, name: str) -> Any:
 def names(kind: str) -> list[str]:
     _load(kind)
     return sorted(_REG[kind])
+
+
+def meta(kind: str, name: str) -> dict:
+    """등록할 때 준 설명(없으면 빈 사전)."""
+    get(kind, name)
+    return dict(_META[kind].get(name, {}))
+
+
+def tool_path(tool: str) -> str | None:
+    """외부 도구의 실행 파일 경로(PATH에서), 없으면 None."""
+    return shutil.which(tool)
+
+
+def exporter_info(name: str | None = None) -> list[dict]:
+    """출력기 목록과 설명. 도구마다 있는지 보고 available(꼭 필요한 도구가 모두 있음)과 missing_tools를 붙인다. JSON으로 옮길 수 있다."""
+    out = []
+    for n in ([name] if name else names("exporter")):
+        m = meta("exporter", n)
+        tools = list(m.get("tools", []))
+        optional = list(m.get("optional_tools", []))
+        found = {t: tool_path(t) for t in tools + optional}
+        out.append({
+            "name": n,
+            "label": m.get("label", n),
+            "extensions": list(m.get("extensions", [])),
+            "description": m.get("description", ""),
+            "when": m.get("when", ""),
+            "tools": tools,
+            "optional_tools": optional,
+            "options": m.get("options", {}),
+            "outputs": list(m.get("outputs", [])),
+            "tools_found": found,
+            "missing_tools": [t for t in tools if not found[t]],
+            "available": all(found[t] for t in tools),
+        })
+    return out
 
 
 def importer(name: str):

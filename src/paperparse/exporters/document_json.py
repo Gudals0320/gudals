@@ -7,7 +7,10 @@ from ..core.document import Document
 from ..core.registry import register
 
 
-@register("exporter", "document_json")
+@register("exporter", "document_json", label="문서 JSON", extensions=[".json"],
+          description="문서 중간 표현(블록·쪽·좌표·캡션 연결·표 셀·참고문헌·경고) document.json",
+          when="Use when a program needs structure: block types, pages, bboxes, table cells; input for other exporters.",
+          outputs=["document_json"])
 def export(doc: Document, outdir: Path, ctx=None) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     path = outdir / "document.json"

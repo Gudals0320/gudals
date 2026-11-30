@@ -109,7 +109,10 @@ def images(doc: Document) -> list[str]:
     return [b.content for b in doc.blocks if b.type == "figure" and b.content and doc.asset(b.content)]
 
 
-@register("exporter", "markdown")
+@register("exporter", "markdown", label="Markdown", extensions=[".md"],
+          description="본문 paper.md(수식 $…$, 표 HTML/파이프), 참고문헌 references.md, 그림 images/",
+          when="Default for an LLM to read the paper cheaply; keeps LaTeX math and page anchors.",
+          outputs=["paper", "references", "images"])
 def export(doc: Document, outdir: Path, ctx=None) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "paper.md").write_text(paper(doc), encoding="utf-8")
