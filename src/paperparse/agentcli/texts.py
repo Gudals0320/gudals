@@ -18,7 +18,9 @@ Most common (copy-paste):
 Where outputs go: read -> stdout (progress on stderr). convert -> <library>/docs/<doc_id>/
   (paths printed), or copies in -o DIR/<slug>/. 'parse-cli doctor' shows the library path.
 Time: cached ~1 s | arXiv id ~5 s (no GPU) | PDF via MinerU (local GPU, one job at a time)
-  ~3-5 s/page incl. model start. Prefer the arXiv id for arXiv papers: exact LaTeX math, no GPU.
+  ~1-3 s/page incl. model start; parse-cli prints the expected time first and a progress line
+  on stderr every 15 s (stage, pages done, queue/GPU wait). 'status <input>' from another shell
+  shows a running conversion. Prefer the arXiv id for arXiv papers: exact LaTeX math, no GPU.
   'convert' also looks up reference DOIs on Crossref if the app setting is on (~1.5 s per
   reference; --no-crossref skips it). 'read' skips it by default.
 
@@ -80,7 +82,12 @@ READING - spend few tokens
      <!-- parse-cli: truncated ... Continue: parse-cli read <doc> --from-line N --max-tokens 6000 -->
   - The front matter (title, source, pages, references, warnings) is printed first.
   - References are not in paper.md (one pointer line). Add --with-refs when you need them.
-  - <!-- p.N --> marks where page N starts (PDF/MinerU routes): cite pages from these.
+  - <!-- p.N --> marks where page N starts (PDF/MinerU routes). N is the PDF page index
+    (1-based, counting publisher cover pages), the number a PDF viewer shows, and what
+    --pages takes. When the page has a printed page number (journal pagination) the anchor
+    is <!-- p.N printed=M -->: cite M as the paper's page ("p. M"); use N to open the PDF.
+    The front matter line printed_pages: A-B gives the printed range. Pages without a
+    printed number have plain <!-- p.N -->. arXiv HTML/LaTeX routes have no page anchors.
   - Math is LaTeX: $...$ inline, $$...$$ display with \\tag{n}. Tables: pipe tables, or HTML
     when cells are merged. Figures: image links (images/... in the doc folder).
   - Sizes: a 10-page paper is ~8-18k tokens of body; references ~1-2k.
@@ -89,15 +96,30 @@ READING - spend few tokens
 """,
     "trust": """\
 TRUST - check a result before relying on it
-  parse-cli status <doc|input>   route, verdict, warnings, fixes, weak pages, original PDF path
-  - verdict ok: no warnings, and every page agrees with the PDF text layer (recall and
-    precision >= 0.8). verdict check: read the listed items.
-  - fixes: problems found and repaired (garbled table cells re-read in OCR mode, repeated
-    hallucinated text collapsed). Usually right; glance at those pages if exactness matters.
-  - weak_pages: pages whose text disagrees with the PDF text layer (full-page plots, scans).
-    Open the original page (source/original.pdf in the doc folder) before quoting numbers.
-  - warnings: e.g. arXiv HTML rejected and why, LaTeX quality gate, scan without a usable
-    text layer, Crossref stopped. All details: meta.json (page_scores, arxiv_rejected, ...).
+  parse-cli status <doc|input>   route, verdict (+ reasons), warnings, notes, fixes, pages
+  Verdict rules (the same for every route):
+  - verdict check  <=> at least one warning, or a weak page. 'reasons' lists exactly why.
+  - verdict ok     <=> no warning and no weak page. Use the text as is; do not re-download
+    or re-convert to double-check an ok result.
+  - warnings (count toward check): something may be missing or wrong in the text: a figure
+    file not found, EPS figure or TikZ/PGF drawing not drawn, unresolved \ref targets, bibliography conversion
+    failed, a table that could not be repaired, a scanned page left as is, a local LaTeX
+    source that failed the PDF comparison gate.
+  - notes (never count): routine and informational: LaTeX preamble/layout commands removed
+    (usepackage, setlength, ...), no PDF to compare a LaTeX source with, the arXiv PDF copy
+    for the page view could not be fetched, Crossref lookups stopped (affects only DOIs).
+  - fixes (never count): problems found and already repaired (garbled table cells re-read
+    in OCR mode, repeated hallucinated text collapsed). Glance at those pages only if
+    exactness matters.
+  - weak_pages (count): MinerU pages whose text agrees with the PDF text layer below 0.6
+    (recall or precision; the engine's own re-check threshold): full-page plots, scans,
+    a page the repair could not fix. Open the original page (original_pdf) before quoting.
+  - soft_pages (never count): agreement 0.6-0.8, usually because the text layer also holds
+    figure axis labels or spelled-out math that the Markdown keeps as images/LaTeX.
+  - checked_against_pdf: false when there was no PDF to compare with (local LaTeX source);
+    the arXiv HTML/LaTeX routes are compared with the arXiv PDF and rejected (falling back to
+    the next route) when they disagree, so an arXiv result that exists has passed that gate.
+  - Details: meta.json (page_scores, arxiv_vs_pdf, latex_vs_pdf, arxiv_rejected, ...).
   - Not detected: equation misreads by MinerU (about 1 in 20 hard equations). For exact math
     prefer the arXiv route; else check key equations against the PDF page.
   - Scanned PDFs: the text layer is itself OCR, so agreement is not ground truth.

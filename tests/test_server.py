@@ -1,4 +1,5 @@
 """앱 서버 API: FastAPI TestClient. 가짜 runner(대기열·SSE·취소)와 합성 MinerU zip(진짜 runner, GPU 없이)."""
+import os
 import io
 import json
 import threading
@@ -207,6 +208,10 @@ def test_real_runner_with_synthetic_zip(home, tmp_path, sc_small):
         info2 = c.get(f"/api/docs/{did}").json()
         assert info2["document"] is None and info2["has_pdf"] and len(c.get("/api/docs").json()["docs"]) == 1
         assert info2["doc"]["created"] == docs[0]["created"]
+        # 원래 입력 이름이 남는다(source/original.pdf가 아니라)
+        assert info2["doc"]["source_input"] == docs[0]["source_input"]
+        md2 = c.get(f"/api/docs/{did}/files/paper.md").text
+        assert "source: original.pdf" not in md2 and os.path.basename(docs[0]["source_input"]) in md2
         assert c.delete(f"/api/docs/{did}").json()["ok"]
         assert c.get(f"/api/docs/{did}").status_code == 404 and not (home / "docs" / did).exists()
 

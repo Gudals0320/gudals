@@ -149,6 +149,17 @@ export class DocView {
     this.contentEl.addEventListener('scroll', () => this.onContentScroll(), { passive: true });
   }
 
+  // 인쇄된 쪽 번호(MinerU가 찾은 것): PDF 쪽 순서와 다를 수 있다(표지, 학술지 쪽 번호)
+  printed(pg) {
+    const p = (this.doc?.pages || []).find((x) => x.number === pg);
+    return p && p.label ? p.label : null;
+  }
+
+  pageText(n, total) {
+    const lab = this.printed(n);
+    return n + ' / ' + total + '쪽' + (lab ? ' · 인쇄 ' + lab + '쪽' : '');
+  }
+
   hasBoxes() {
     return !!(this.doc && this.doc.blocks.some((b) => b.bbox && b.page));
   }
@@ -156,12 +167,12 @@ export class DocView {
   async openPdf() {
     this.pdf = new PdfView(this.pdfEl, {
       onBoxClick: (id) => this.select(id, 'pdf'),
-      onPageChange: (n, total) => { this.pageInfo.textContent = n + ' / ' + total + '쪽'; },
+      onPageChange: (n, total) => { this.pageInfo.textContent = this.pageText(n, total); },
     });
     try {
       const n = await this.pdf.open(this.base + '/pdf');
       if (this.dead) return;
-      this.pageInfo.textContent = '1 / ' + n + '쪽';
+      this.pageInfo.textContent = this.pageText(1, n);
       if (this.doc) {
         this.pdf.setBlocks(this.doc.blocks.filter((b) => !FURNITURE.has(b.type)).map((b) => ({ ...b, title: (TYPE_LABEL[b.type] || b.type) + (b.page ? ' · ' + b.page + '쪽' : '') })));
       }
@@ -198,13 +209,16 @@ export class DocView {
         const pg = b.spans?.length ? b.spans[0].page : b.page;
         if (pg && pg !== page) {
           page = pg;
-          frag.append(h('div', { class: 'page-mark', id: 'pm-' + pg, 'data-page': pg, title: '원문 ' + pg + '쪽으로', onclick: () => this.gotoPage(pg) },
-            h('span', {}, pg + '쪽')));
+          const lab = this.printed(pg);
+          frag.append(h('div', { class: 'page-mark', id: 'pm-' + pg, 'data-page': pg,
+            title: '원문 ' + pg + '쪽으로' + (lab ? ' (PDF ' + pg + '번째 쪽, 인쇄된 쪽 번호 ' + lab + ')' : ''), onclick: () => this.gotoPage(pg) },
+            h('span', {}, pg + '쪽' + (lab ? ' · 인쇄 ' + lab : ''))));
         }
         const div = h('div', { class: 'blk t-' + b.type + (b.bbox ? ' has-box' : ''), 'data-id': b.id, id: 'blk-' + b.id,
           'data-page': pg || '', title: (TYPE_LABEL[b.type] || b.type) + (pg ? ' · ' + pg + '쪽' : '') + (b.source ? ' · ' + b.source : '') });
         div.innerHTML = renderBlock(b, ctx);
-        if (b.spans?.length > 1) div.append(h('span', { class: 'span-note' }, b.spans.map((s) => s.page + '쪽').join(' → ') + '에 걸침'));
+        const spanPages = [...new Set((b.spans || []).map((s) => s.page))];  // 같은 쪽의 두 단에 걸친 것은 표시하지 않는다
+        if (spanPages.length > 1) div.append(h('span', { class: 'span-note' }, spanPages.map((p) => p + '쪽').join(' → ') + '에 걸침'));
         if (this.issueBlocks?.has(b.id)) div.classList.add('has-issue');
         frag.append(div);
       }
@@ -383,6 +397,7 @@ export class DocView {
       }
       for (const t of d.fixes || []) items.push({ kind: 'fix', label: '고침', text: t, page: pageOf(t) });
       for (const t of d.warnings || []) items.push({ kind: 'warn', label: '경고', text: t, page: pageOf(t) });
+      for (const t of d.notes || []) items.push({ kind: 'info', label: '참고', text: t });
     }
     const rej = this.info.meta?.arxiv_rejected;
     if (rej?.length) items.push({ kind: 'info', label: 'arXiv HTML 안 씀', text: rej.join(' · ') });

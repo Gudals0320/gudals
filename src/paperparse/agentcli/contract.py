@@ -79,6 +79,8 @@ ERRORS: dict[str, tuple[int, str]] = {
     "cancelled": (FAILED, "The job was cancelled. Run the command again to restart it."),
     "interrupted": (FAILED, "The app stopped while the job ran. Run the same command again."),
     "partial": (FAILED, "Some documents failed; see results[].error for each."),
+    "conversion_failed": (FAILED, "The job that was converting this input failed; 'parse-cli status <job>' shows why. "
+                                  "Run the read/convert command again to retry."),
     "job_finished": (USAGE, "The job already ended; nothing to cancel."),
     "not_supported": (USAGE, "This action needs the running app server ('parse-cli serve')."),
 }

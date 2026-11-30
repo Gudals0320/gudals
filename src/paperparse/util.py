@@ -78,3 +78,11 @@ def slugify(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     text = re.sub(r"[^\w.\-가-힣]+", "-", text).strip("-.")
     return text[:80] or "paper"
+
+
+def plain_title(text: str) -> str:
+    """문서 제목을 꾸밈 없는 글로: [글](주소) → 글, HTML 태그와 **굵게**·__굵게__ 표시를 걷는다."""
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text or "")
+    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"(\*\*|__)(.+?)\1", r"\2", s)
+    return re.sub(r"\s+", " ", s).strip()

@@ -70,6 +70,71 @@ def _unique(slug: str, used: set[str]) -> str:
     return slug
 
 
+def _add_note(docdir: Path, note: str) -> None:
+    """이미 쓴 meta.json·document.json에 알림 한 줄을 더한다."""
+    for name in ("meta.json", "document.json"):
+        p = docdir / name
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        d.setdefault("notes", []).append(note)
+        p.write_text(json.dumps(d, ensure_ascii=False, indent=1 if name == "meta.json" else None), encoding="utf-8")
+
+
+NOTES_MARK = ".notes-v1"  # 서재를 한 번 훑어 예전 경고 속 알림을 notes로 옮겼다는 표시
+
+
+def migrate_notes(store, home: Path) -> int:
+    """예전 판이 warnings에 넣은 알림(core.document.NOTE_PREFIXES)을 서재 문서마다 notes로 옮긴다(한 번만).
+    meta.json·document.json·paper.md 머리말의 경고 수와 문서 기록의 counts를 고친다. 옮긴 문서 수."""
+    import re
+
+    from ..core.document import split_notes
+
+    mark = Path(home) / NOTES_MARK
+    if mark.exists():
+        return 0
+    n = 0
+    for rec in store.list_documents(limit=100000):
+        d = Path(rec["out_dir"])
+        try:
+            meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        real, notes = split_notes(meta.get("warnings") or [], meta.get("notes"))
+        counts = dict(rec.get("counts") or {}, warnings=len(real), notes=len(notes))
+        if len(real) == len(meta.get("warnings") or []):
+            if counts != (rec.get("counts") or {}) and rec.get("counts") is not None:
+                store.put_document(dict(rec, counts=counts))  # 파일은 이미 옮겼는데 기록 수가 예전 그대로
+                n += 1
+            continue
+        meta.update(warnings=real, notes=notes)
+        (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+        dj = d / "document.json"
+        if dj.exists():
+            try:
+                doc = json.loads(dj.read_text(encoding="utf-8"))
+                doc["warnings"], doc["notes"] = split_notes(doc.get("warnings") or [], doc.get("notes"))
+                dj.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+        md = d / "paper.md"
+        if md.exists():
+            text = md.read_text(encoding="utf-8")
+            line = f"warnings: {len(real)} (meta.json)\n" if real else ""
+            new = re.sub(r"(?m)^warnings: \d+ \(meta\.json\)\n", lambda _m: line, text, count=1)
+            if new != text:
+                md.write_text(new, encoding="utf-8")
+        store.put_document(dict(rec, counts=counts))
+        n += 1
+    try:
+        mark.write_text("notes moved out of warnings\n", encoding="utf-8")
+    except OSError:
+        pass
+    return n
+
+
 def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: JobContext, opts: dict) -> dict:
     """스테이지 폴더(out/<slug>)의 결과를 <home>/docs/<doc_id>로 옮기고 문서 기록을 돌려준다."""
     job, home = ctx.job, ctx.home
@@ -91,8 +156,9 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
         ctx.report("source", f"{r.slug}: arXiv 원문 PDF 받는 중", doc=r.slug)
         try:
             pdf = arxiv.Client(home / "cache").pdf(r.arxiv_id)
-        except Exception as e:  # noqa: BLE001  원문이 없어도 결과는 쓴다
-            r.warnings.append(f"arXiv 원문 PDF를 받지 못했다: {e}")
+        except Exception as e:  # noqa: BLE001  원문이 없어도 결과는 쓴다(원문 보기만 없다): 알림
+            r.notes.append(f"arXiv 원문 PDF를 받지 못했다: {e}")
+            _add_note(src, r.notes[-1])
             pdf = None
     sdir = src / "source"
     sdir.mkdir(parents=True, exist_ok=True)
@@ -137,7 +203,7 @@ def _store_doc(r: pipeline.DocResult, zip_path: Path | None, out: Path, ctx: Job
         "id": did, "slug": r.slug, "title": dmeta.get("title") or r.slug, "route": r.route, "pages": r.pages,
         "tokens": r.tokens, "out_dir": str(final), "source_input": r.input, "job_id": job["id"], "source": source,
         "outputs": outputs, "options": {k: opts.get(k) for k in JOB_OPTIONS if opts.get(k) is not None},
-        "counts": {"issues": len(r.issues), "fixes": len(r.fixes), "warnings": len(r.warnings)},
+        "counts": {"issues": len(r.issues), "fixes": len(r.fixes), "warnings": len(r.warnings), "notes": len(r.notes)},
     }
 
 
@@ -152,27 +218,42 @@ def run_job(job: dict, ctx: JobContext) -> dict:
     inputs = job["inputs"]
     pairs: list[tuple[pipeline.DocResult, Path | None]] = []
     plain = [i for i in inputs if i["kind"] in PLAIN_KINDS]
+    stored = ctx.data.setdefault("documents", [])
+    early: dict[str, dict] = {}  # slug → 문서 기록(끝나는 대로 서재에 넣은 것)
+
+    def on_done(r: pipeline.DocResult) -> None:
+        """묶음의 다른 문서(MinerU 등)를 기다리지 않고 끝난 문서를 바로 서재에 넣는다."""
+        if job.get("replace_doc") or ctx.publish is None:
+            return
+        ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
+        rec = _store_doc(r, None, out, ctx, opts)
+        early[r.slug] = rec
+        stored.append(rec)
+        ctx.publish(rec)
+
     if plain:
-        pairs += [(r, None) for r in pipeline.run([i["value"] for i in plain], out, options, progress=ctx.emit)]
+        pairs += [(r, None) for r in pipeline.run([i["value"] for i in plain], out, options, progress=ctx.emit,
+                                                  on_done=on_done)]
     used = {r.slug for r, _ in pairs}
     for z in (i for i in inputs if i["kind"] == "mineru_zip"):
         name = z.get("name") or Path(z.get("pdf") or z["value"]).stem
         slug = _unique(slugify(Path(name).stem), used)
         r = pipeline.convert_mineru_zip(z["value"], out, pdf=z.get("pdf"), options=options, progress=ctx.emit,
-                                        slug=slug)
+                                        slug=slug, input=z.get("input"))
         pairs.append((r, Path(z["value"])))
     docs: list[dict] = []
     ctx.data["partial"] = {"docs": docs}
-    stored = ctx.data.setdefault("documents", [])
     for r, zp in pairs:
         row = {"slug": r.slug, "input": r.input, "status": r.status, "route": r.route, "pages": r.pages}
         if r.status != "ok":
             row["error"] = r.error
             docs.append(row)
             continue
-        ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
-        rec = _store_doc(r, zp, out, ctx, opts)
-        stored.append(rec)
+        rec = early.get(r.slug)
+        if rec is None:
+            ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
+            rec = _store_doc(r, zp, out, ctx, opts)
+            stored.append(rec)
         row.update(doc_id=rec["id"], title=rec["title"], tokens=r.tokens, counts=rec["counts"])
         docs.append(row)
     ok = [d for d in docs if d["status"] == "ok"]

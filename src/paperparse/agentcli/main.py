@@ -275,6 +275,8 @@ def cmd_read(a, ap) -> int:
             out(f"Outline of {rec['id']} (page | tokens | heading). Read one: parse-cli read {rec['id']} --section \"<heading>\"")
             for h in toc:
                 pg = f"p.{h['page']}" if h["page"] is not None else "-"
+                if h.get("printed"):
+                    pg += f"({h['printed']})"
                 out(f"{'  ' * (h['level'] - 1)}{pg:>5} {h['tokens']:>6}  {'#' * h['level']} {h['title']}")
         return OK
     sel, hit = "", None
@@ -491,11 +493,33 @@ def _job_line(j: dict) -> str:
     return f"{j['id']}  {j['status']:9} {j.get('created', '')[:19]}  {names[:70]}{extra}{e}"
 
 
-def _job_view(j: dict) -> dict:
-    return {"id": j["id"], "status": j["status"], "created": j.get("created"), "started": j.get("started"),
-            "finished": j.get("finished"), "inputs": j.get("inputs"), "options": j.get("options"),
-            "progress": {k: (j.get("progress") or {}).get(k) for k in ("stage", "label", "message", "percent")},
-            "docs": ((j.get("result") or {}).get("docs")) or [], "error": error_dict(j.get("error"))}
+def _job_view(j: dict, store=None) -> dict:
+    from .backend import STAGE_EN
+
+    p = j.get("progress") or {}
+    v = {"id": j["id"], "status": j["status"], "created": j.get("created"), "started": j.get("started"),
+         "finished": j.get("finished"), "inputs": j.get("inputs"), "options": j.get("options"),
+         "progress": {**{k: p.get(k) for k in ("stage", "label", "message", "percent")},
+                      "stage_en": STAGE_EN.get(p.get("stage"), p.get("stage")), "mineru": p.get("mineru")},
+         "docs": ((j.get("result") or {}).get("docs")) or [], "error": error_dict(j.get("error"))}
+    if store is not None and j["status"] == "queued":
+        active = store.list_jobs(status="queued,running", limit=500)  # newest first
+        mine = next((i for i, x in enumerate(active) if x["id"] == j["id"]), len(active))
+        v["queue_position"] = 1 + sum(1 for i, x in enumerate(active) if x["status"] == "running" or
+                                      (i > mine and x["status"] == "queued"))
+    return v
+
+
+def _wait_job(work, jid: str, timeout: float | None) -> dict:
+    deadline = time.monotonic() + timeout if timeout else None
+    if work.client:
+        return work.follow(jid, deadline)
+    while (job := work.lib.store.get_job(jid))["status"] not in ("done", "failed", "cancelled"):
+        if deadline and time.monotonic() > deadline:
+            raise CliError("timeout", f"Job {jid} is still {job['status']}", job=jid,
+                           hint=f"It keeps running. Check again: parse-cli status {jid}")
+        time.sleep(0.5)
+    return job
 
 
 def cmd_status(a, ap) -> int:
@@ -526,15 +550,8 @@ def cmd_status(a, ap) -> int:
     job = lib.store.get_job(t)
     if job:
         if a.wait and job["status"] not in ("done", "failed", "cancelled"):
-            deadline = time.monotonic() + a.timeout if a.timeout else None
-            if work.client:
-                job = work.follow(t, deadline)
-            else:
-                while (job := lib.store.get_job(t))["status"] not in ("done", "failed", "cancelled"):
-                    if deadline and time.monotonic() > deadline:
-                        raise CliError("timeout", f"Job {t} is still {job['status']}", job=t)
-                    time.sleep(0.5)
-        v = _job_view(job)
+            job = _wait_job(work, t, a.timeout)
+        v = _job_view(job, lib.store)
         if a.json:
             emit({"ok": True, "job": v})
         else:
@@ -547,22 +564,61 @@ def cmd_status(a, ap) -> int:
             if v["error"]:
                 out(f"  hint: {v['error']['hint']}")
         return OK
-    rec = lib.resolve(t)
+    from .backend import active_job_for
+
+    active = active_job_for(lib, t) if not lib.doc(t) else None
+    try:
+        rec = lib.resolve(t)
+    except CliError as e:
+        if e.code != "doc_not_found" or active is None:
+            raise
+        if not a.wait:  # being converted right now: report the job, not an error
+            v = _job_view(active, lib.store)
+            hint = (f"Wait for it: parse-cli status {active['id']} --wait (or parse-cli status \"{t}\" --wait). "
+                    f"Repeating the read/convert command also waits for this job and then returns the result.")
+            if a.json:
+                emit({"ok": True, "converting": True, "input": t, "job": v, "hint": hint})
+                return OK
+            out(f"{t}: being converted now (not in the library yet)")
+            out("  " + _job_line(active))
+            if v.get("queue_position"):
+                out(f"  queue position {v['queue_position']}")
+            out(f"  hint: {hint}")
+            return OK
+        job = _wait_job(work, active["id"], a.timeout)
+        if job["status"] != "done":
+            raise CliError("conversion_failed", f"Job {job['id']} ended {job['status']}: "
+                           f"{(job.get('error') or {}).get('message', '')}",
+                           hint=f"See parse-cli status {job['id']}", job=job["id"]) from None
+        rec = lib.resolve(t)
+        active = None
     m = lib.meta(rec)
     tr = lib.trust(rec, m)
     v = {"ok": True, "doc": summary(rec), "trust": tr, "files": [f["path"] for f in lib.files(rec)]}
+    if active is not None:
+        v["converting"] = _job_view(active, lib.store)
     if a.json:
         emit(v)
         return OK
     d = v["doc"]
     out(f"{d['id']}  {d['title']}")
     out(f"  route {d['route']}  pages {d['pages'] or '-'}  tokens {_fmt_tokens(d['tokens'])}  input {d['input']}")
-    out(f"  verdict: {tr['verdict']}" + ("" if tr["verdict"] == "ok" else "  (read the items below)"))
+    out(f"  verdict: {tr['verdict']}" + ("  (nothing to check)" if tr["verdict"] == "ok" else
+                                         "  because: " + "; ".join(tr["reasons"][:6])))
     for k in ("warnings", "fixes", "issues"):
         for x in tr[k][:20]:
             out(f"  {k[:-1]}: {x}")
     for w in tr["weak_pages"]:
         out(f"  weak page {w['page']}: recall {w['recall']} precision {w['precision']} -> check the original page")
+    if tr["soft_pages"]:
+        out("  soft pages (fine; text layer has extra figure/math text): " +
+            ", ".join(str(w["page"]) for w in tr["soft_pages"]))
+    for x in tr["notes"][:20]:
+        out(f"  note (informational, not a problem): {x}")
+    if not tr["checked_against_pdf"] and d["route"] in ("latex", "arxiv-html"):
+        out("  not compared with a PDF text layer (no PDF)")
+    if v.get("converting"):
+        out(f"  being converted again: {_job_line(active)}")
     for k in ("arxiv_rejected", "latex_rejected"):
         if tr.get(k):
             out(f"  {k}: {'; '.join(map(str, tr[k]))}")
@@ -745,7 +801,7 @@ HANDLERS = {"help": cmd_help, "guide": cmd_guide, "read": cmd_read, "convert": c
 
 DOC = {"id": "str (d...)", "title": "str", "slug": "str", "route": "arxiv-html|latex|mineru|mineru-office",
        "pages": "int|null", "tokens": {"paper": "int", "references": "int"}, "dir": "absolute path",
-       "input": "str", "arxiv_id": "str|null", "warnings": "int", "fixes": "int", "created": "ISO time",
+       "input": "str", "arxiv_id": "str|null", "warnings": "int", "notes": "int", "fixes": "int", "created": "ISO time",
        "updated": "ISO time"}
 ERROR = {"code": "str (see error_codes)", "message": "str", "hint": "str: the next step", "detail": "object?"}
 OUTPUTS = {
@@ -770,12 +826,18 @@ OUTPUTS = {
                "job": {"ok": "true", "job": {"id": "str", "status": "queued|running|done|failed|cancelled",
                                              "progress": "object", "docs": [{"doc_id": "str", "status": "str"}],
                                              "error": ERROR}},
-               "doc": {"ok": "true", "doc": DOC, "trust": {"verdict": "ok|check", "warnings": ["str"],
+               "doc": {"ok": "true", "doc": DOC, "trust": {"verdict": "ok|check (rules: parse-cli guide trust)",
+                                                           "reasons": ["str: why check"], "warnings": ["str"],
+                                                           "notes": ["str: informational, not problems"],
                                                            "fixes": ["str"], "issues": ["str"],
                                                            "weak_pages": [{"page": "int", "recall": "float",
                                                                            "precision": "float"}],
+                                                           "soft_pages": ["same as weak_pages; no effect on verdict"],
+                                                           "checked_against_pdf": "bool",
                                                            "original_pdf": "path|null"},
-                       "files": ["relative path"]}},
+                       "files": ["relative path"], "converting": "job (only while it is converted again)"},
+               "input being converted": {"ok": "true", "converting": "true", "input": "str", "job": "job",
+                                         "hint": "str"}},
     "jobs": {"ok": "true", "jobs": ["job (as in status)"], "counts": {"<status>": "int"}},
     "cancel": {"ok": "true", "job": "job", "cancel_requested": "bool"},
     "search": {"ok": "true", "query": "str", "total": "int",
@@ -858,7 +920,9 @@ def contract(ap) -> dict:
         },
         "library": str(_home()),
         "env": {"PAPERPARSE_HOME": "library folder", "PAPERPARSE_URL": "app server URL",
-                "PAPERPARSE_MINERU": "mineru-kit executable", "PAPERPARSE_OFFLINE": "1 = no Crossref lookups by default"},
+                "PAPERPARSE_MINERU": "mineru-kit executable", "PAPERPARSE_OFFLINE": "1 = no Crossref lookups by default",
+                "PARSE_CLI_PROGRESS_SECONDS": "seconds between progress lines on stderr during long jobs "
+                                              "(default 15, also when stderr is not a TTY; 0 = off)"},
         "commands": cmds,
         "formats": [{"format": SHORT.get(e["name"], e["name"]), "exporter": e["name"],
                      "aliases": sorted(k for k, v in ALIASES.items() if v == e["name"]), "files": e["extensions"],

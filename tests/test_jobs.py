@@ -166,14 +166,69 @@ def test_mineru_run_holds_gpu_lock(tmp_path, monkeypatch):
 
     seen = {}
 
-    def fake_run(cmd, **kw):
-        seen["locked"] = gpu.state()["locked"]
-        out = cmd[cmd.index("-o") + 1]
-        open(out, "wb").write(b"PK")
-        return subprocess.CompletedProcess(cmd, 0)
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            seen["locked"] = gpu.state()["locked"]
+            out = cmd[cmd.index("-o") + 1]
+            open(out, "wb").write(b"PK")
 
-    monkeypatch.setattr(mineru.subprocess, "run", fake_run)
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(mineru.subprocess, "Popen", FakePopen)
     pdf = tmp_path / "a.pdf"
     pdf.write_bytes(b"%PDF")
     mineru.run([pdf], tmp_path / "m", exe=tmp_path / "mineru-kit.exe")
     assert seen["locked"] is True and not gpu.state()["locked"]
+
+
+def test_mineru_run_ticks_and_kills_on_cancel(tmp_path, monkeypatch):
+    """긴 MinerU 동안 진행 틱(기록에서 끝난 쪽 수·단계)을 내고, 틱이 취소를 던지면 MinerU 프로세스를 끝낸다."""
+    import subprocess
+
+    from paperparse import mineru
+
+    state = {"waits": 0, "killed": False}
+    log = tmp_path / "m" / "mineru.log"
+
+    class FakePopen:
+        pid = 0  # taskkill on pid 0 fails harmlessly
+
+        def __init__(self, cmd, **kw):
+            self.fh = kw["stdout"]
+
+        def wait(self, timeout=None):
+            if timeout is None:
+                return -9
+            state["waits"] += 1
+            if state["waits"] == 2:
+                self.fh.write("Layout Predict:  50%|#####     | 4/8 [00:01<00:01]\r"
+                              "x | model_list infer finished, file_suffix=pdf, pages=10, cost=19.1s\n")
+                self.fh.flush()
+            raise subprocess.TimeoutExpired("mineru", timeout)
+
+        def kill(self):
+            state["killed"] = True
+
+    ticks = []
+
+    def on_tick(d):
+        ticks.append(d)
+        if len(ticks) == 3:
+            raise gpu.Cancelled()
+
+    monkeypatch.setattr(mineru.subprocess, "Popen", FakePopen)
+    killed_tree = []
+    monkeypatch.setattr(mineru.subprocess, "run", lambda cmd, **kw: killed_tree.append(cmd))  # taskkill /T on Windows
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF")
+    with pytest.raises(gpu.Cancelled):
+        mineru.run([pdf], tmp_path / "m", exe=tmp_path / "mineru-kit.exe", on_tick=on_tick, tick=0)
+    assert state["killed"] and not gpu.state()["locked"]
+    import os
+
+    assert (killed_tree and killed_tree[0][:4] == ["taskkill", "/T", "/F", "/PID"]) if os.name == "nt" else True
+    assert ticks[0]["elapsed"] == 0.0
+    last = ticks[-1]
+    assert last["pages_done"] == 10 and last["step"] == {"name": "Layout Predict", "n": 4, "total": 8}
+    assert log.exists()

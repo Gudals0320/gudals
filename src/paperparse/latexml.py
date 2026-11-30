@@ -141,6 +141,29 @@ def tidy(md: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", md).strip() + "\n"
 
 
+_LONE_MACRO = re.compile(r"\s*\\[A-Za-z@]+\*?\s*")
+
+
+def drop_leftovers(art: Tag) -> int:
+    """LaTeXML이 풀지 못한 매크로 흔적을 걷는다: ltx_ERROR 조각(정의 안 된 \\workshoptitle 같은 것)과, 수식·코드 밖에서
+    매크로 이름 하나만 남은 글 조각. 수식은 이미 자리표시자라 건드리지 않는다. 걷은 수."""
+    n = 0
+    for el in art.select(".ltx_ERROR"):
+        el.decompose()
+        n += 1
+    for s in list(art.find_all(string=_LONE_MACRO)):
+        if not isinstance(s, NavigableString) or not _LONE_MACRO.fullmatch(str(s)):
+            continue
+        if s.find_parent(["code", "pre", "math"]) or s.find_parent(class_=["ltx_listing", "ltx_verbatim"]):
+            continue
+        s.replace_with(" ")
+        n += 1
+    for p in art.select("div.ltx_para, p.ltx_p"):  # 흔적만 있던 문단은 통째로
+        if not p.get_text(strip=True) and not p.find(["img", "table", "figure"]):
+            p.decompose()
+    return n
+
+
 def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 120) -> Converted:
     soup = BeautifulSoup(html, "lxml")
     art = soup.select_one("article.ltx_document")
@@ -178,19 +201,33 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
         bib.replace_with(head)
         head.insert_after(hold(f"*References: {len(conv.references)} entries in references.md*", block=True))
 
-    # 각주: 본문에는 [^n], 내용은 문서 끝으로.
+    # 저자 칸의 \footnotemark(같은 각주를 다시 가리키는 표시일 뿐, 내용 없음): 걷는다
+    for note in art.select("span.ltx_note.ltx_role_footnotemark"):
+        note.decompose()
+    # 각주와 저자 \thanks: 본문에는 [^n], 내용은 문서 끝으로. 같은 표시·같은 글은 한 번만, 표시가 겹치면 번호를 덧붙인다.
     notes = []
-    for note in art.select("span.ltx_note.ltx_role_footnote"):
+    seen: dict[str, str] = {}
+    for note in art.select("span.ltx_note.ltx_role_footnote, span.ltx_note.ltx_role_thanks"):
         mark = note.select_one("sup.ltx_note_mark")
-        n = mark.get_text(strip=True) if mark else str(len(notes) + 1)
+        n = mark.get_text(strip=True) if mark else ""
+        n = n or str(len(notes) + 1)
         content = note.select_one("span.ltx_note_content")
         text = ""
         if content:
-            for s in content.select("sup.ltx_note_mark, span.ltx_tag_note"):
+            for s in content.select("sup.ltx_note_mark, span.ltx_tag_note, span.ltx_note_type"):
                 s.decompose()
             for m in content.select("math"):
                 m.replace_with(_inline(m))
             text = _text(content)
+        if seen.get(n) == text:
+            note.replace_with(hold(f"[^{n}]"))
+            continue
+        if n in seen:
+            k = 2
+            while f"{n}{k}" in seen:
+                k += 1
+            n = f"{n}{k}"
+        seen[n] = text
         notes.append((n, text))
         note.replace_with(hold(f"[^{n}]"))
 
@@ -242,6 +279,8 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
 
     for a in art.select("a"):
         a.unwrap()
+
+    drop_leftovers(art)
 
     try:
         res = subprocess.run([pandoc, "-f", "html", "-t", PANDOC_TO, "--wrap=none"], input=str(art),

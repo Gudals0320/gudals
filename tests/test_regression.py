@@ -2,7 +2,7 @@
 
 - MinerU 경로: out/e2e/.work/mineru/<pdf 이름>.zip + 원문 PDF(meta.json input). 재처리는 끈다(GPU 없이).
 - arXiv 경로: out/e2e/.cache/arxiv/<id>.html(네트워크 없이), PDF가 meta.json input이면 글자층 대조도.
-위치는 PAPERPARSE_E2E로 바꿀 수 있다.
+위치는 PAPERPARSE_E2E로 바꿀 수 있다(기본 out/e2e-m7: out/e2e 입력에 인쇄 쪽 번호·LaTeXML 흔적 정리가 반영된 기준 출력).
 """
 import json
 import os
@@ -12,7 +12,7 @@ import pytest
 
 from paperparse import pipeline
 
-E2E = Path(os.environ.get("PAPERPARSE_E2E", "D:/workspace/parser/out/e2e"))
+E2E = Path(os.environ.get("PAPERPARSE_E2E", "D:/workspace/parser/out/e2e-m7"))
 CASES = sorted(p for p in E2E.glob("*/") if (p / "meta.json").exists() and not p.name.startswith(".")) if E2E.exists() else []
 
 
@@ -29,6 +29,7 @@ def _compare(expected: Path, got: Path) -> None:
     me, mg = _meta(expected), _meta(got)
     for m in (me, mg):
         m.pop("seconds", None)
+        m.pop("timings", None)
         m.pop("input", None)
     assert mg == me
     imgs = lambda d: sorted(p.name for p in (d / "images").glob("*")) if (d / "images").exists() else []

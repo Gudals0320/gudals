@@ -101,7 +101,8 @@ class DocResult:
     tokens: dict = field(default_factory=dict)  # {"paper", "references"}
     issues: list[str] = field(default_factory=list)
     fixes: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # 믿기 전에 볼 것
+    notes: list[str] = field(default_factory=list)  # 알림(품질 문제 아님)
     timings: dict = field(default_factory=dict)  # 초
     error: dict | None = None  # {"code", "message", "detail"?}
     meta: dict = field(default_factory=dict)  # meta.json 내용
@@ -210,7 +211,9 @@ def process(doc: Document, route: str, ctx: Context, options: Options) -> Docume
     chain = options.chain(route)
     for i, name in enumerate(chain, 1):
         ctx.emit("process", level="debug", current=i, total=len(chain), processor=name)
+        t0 = time.perf_counter()
         doc = processor(name)(doc, ctx)
+        doc.extra.setdefault("timings", {})[name] = round(time.perf_counter() - t0, 2)  # meta.json timings
     return doc
 
 
@@ -232,6 +235,11 @@ def _finish(job: Job, doc: Document, out: Path, ctx: Context, options: Options, 
     paper = md_exporter.paper(doc)
     refs = [r.text for r in doc.references]
     job.meta.update(meta_update)
+    if doc.extra.get("timings"):  # 단계별 초: mineru(일괄 처리 몫), 처리기마다(repair는 MinerU 재처리 포함, crossref는 네트워크)
+        job.meta["timings"] = dict(doc.extra["timings"])
+    job.meta["warnings"] = list(doc.warnings)
+    if doc.notes:
+        job.meta["notes"] = list(doc.notes)
     job.meta.update(tokens={"paper": count_tokens(paper), "references": count_tokens("\n".join(refs))},
                     references=len(refs), paperparse=__version__)
     (d / "meta.json").write_text(json.dumps(job.meta, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -240,6 +248,7 @@ def _finish(job: Job, doc: Document, out: Path, ctx: Context, options: Options, 
     r.status, r.route, r.arxiv_id, r.pages, r.outdir = "ok", doc.meta.route, doc.meta.arxiv_id, doc.meta.pages, str(d)
     r.outputs, r.tokens = outputs, job.meta["tokens"]
     r.issues, r.fixes, r.warnings = [str(i) for i in doc.issues], list(doc.fixes), list(doc.warnings)
+    r.notes = list(doc.notes)
     r.timings["seconds"] = job.meta.get("seconds")
 
 
@@ -365,7 +374,7 @@ def try_arxiv_latex(job: Job, client: arxiv.Client, out: Path, work: Path, optio
         return e
     reasons = latex_gate(doc, job.pdf, job)
     if job.pdf is None:
-        doc.warnings.append("원문 PDF가 없어 LaTeX 변환을 글자층과 대조하지 못함")
+        doc.notes.append("원문 PDF가 없어 LaTeX 변환을 글자층과 대조하지 못함")
     if reasons:
         rejected.extend(reasons)
         report("arxiv", f"  {job.slug}: arXiv LaTeX 버림 ({', '.join(reasons)})", doc=job.slug)
@@ -415,6 +424,8 @@ def _mineru_doc(job: Job, zip_path: Path, sc: dict, out: Path, work: Path, optio
         ctx.emit("import", level="debug", importer="mineru_pdf")
         doc = importer("mineru_pdf")().load(zip_path, pdf=job.pdf, input=job.input, structured=sc)
     doc.meta.arxiv_id = job.arxiv_id or doc.meta.arxiv_id
+    if share_s:
+        doc.extra.setdefault("timings", {})["mineru"] = round(share_s, 2)
     job.result.sources["mineru_zip"] = str(zip_path)
     if job.pdf is not None:
         job.result.sources["pdf"] = str(job.pdf)
@@ -434,13 +445,27 @@ def _mineru_doc(job: Job, zip_path: Path, sc: dict, out: Path, work: Path, optio
            doc=job.slug, result=job.result.to_dict())
 
 
+def _call_done(on_done, job: Job) -> None:
+    """문서 하나가 끝나면 바로 알린다(앱이 묶음 전체를 기다리지 않고 서재에 넣게). 알리는 쪽의 실패는 삼킨다."""
+    if on_done is not None and job.result.status == "ok":
+        try:
+            on_done(job.result)
+        except Exception:  # noqa: BLE001  끝에 한 번 더 넣으므로 결과는 잃지 않는다
+            traceback.print_exc()
+
+
 def run_pdf_batch(jobs: list[Job], out: Path, work: Path, options: Options, report: Reporter,
-                  tier: str = "standard") -> None:
+                  tier: str = "standard", on_done=None) -> None:
     """MinerU를 한 프로세스로 돌린다(PDF·그림 PDF는 standard, office는 flash)."""
     t0 = time.perf_counter()
+
+    def tick(d: dict) -> None:  # 오래 걸리는 MinerU 동안의 진행(앱 진행 막대·parse-cli 진행 줄). 취소는 여기서 던져진다
+        report("mineru", level="debug", total=len(jobs), tier=tier, **d)
+
     try:
         zips = mineru.run([j.mineru_input for j in jobs], work / ("mineru" if tier == "standard" else f"mineru-{tier}"),
-                          exe=options.mineru_exe, tier=tier, ocr_mode=options.ocr_mode if tier != "flash" else "auto")
+                          exe=options.mineru_exe, tier=tier, ocr_mode=options.ocr_mode if tier != "flash" else "auto",
+                          on_tick=tick)
     except MinerUFailed as e:
         for j in jobs:
             _fail(j, out, e, report)
@@ -470,6 +495,7 @@ def run_pdf_batch(jobs: list[Job], out: Path, work: Path, options: Options, repo
             _fail(j, out, e, report)
         except Exception as e:  # 문서 하나가 나머지를 막지 않게
             _fail(j, out, _internal(e), report)
+        _call_done(on_done, j)
 
 
 # 공개 함수 ----------------------------------------------------------------------------
@@ -488,8 +514,9 @@ def _options(options: Options | None, kw: dict) -> Options:
 
 
 def run(inputs: list[str], out: Path, options: Options | None = None, *, progress: ProgressFn | None = None,
-        **kw) -> list[DocResult]:
-    """입력들을 처리한다. kw는 Options 필드(source=, fix=, ocr_mode=, mineru_exe= 또는 exe=, cache=, formats=)."""
+        on_done=None, **kw) -> list[DocResult]:
+    """입력들을 처리한다. kw는 Options 필드(source=, fix=, ocr_mode=, mineru_exe= 또는 exe=, cache=, formats=).
+    on_done(DocResult): 문서 하나가 성공하면 바로 부른다(나머지가 도는 동안 out/<slug>를 옮겨도 된다)."""
     options = _options(options, kw)
     report = Reporter(progress)
     out = Path(out)
@@ -507,6 +534,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
             j.meta["input_kind"] = j.kind
         if j.kind == "latex":
             run_latex(j, out, work, options, report)
+            _call_done(on_done, j)
             continue
         if j.kind == "office":
             j.staged = work / "inputs" / f"{j.slug}{j.src.suffix.lower()}"
@@ -535,6 +563,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
                 continue
             if why is None:
                 report("done", doc=j.slug, current=n, total=len(jobs), result=j.result.to_dict())
+                _call_done(on_done, j)
                 continue
         if j.arxiv_id and (options.source == "latex" or (options.source == "auto" and options.arxiv_latex)):
             report("arxiv", f"{j.slug}: arXiv {j.arxiv_id} LaTeX 원본 시도", doc=j.slug, current=n, total=len(jobs))
@@ -547,6 +576,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
                 continue
             if why is None:
                 report("done", doc=j.slug, current=n, total=len(jobs), result=j.result.to_dict())
+                _call_done(on_done, j)
                 continue
         if options.source == "latex":
             err = why.to_dict() if why else ArxivUnavailable("arXiv ID가 없다").to_dict()
@@ -568,18 +598,20 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
         pending.append(j)
     if office:
         report("mineru", f"MinerU(flash): 문서 {len(office)}개", total=len(office))
-        run_pdf_batch(office, out, work, options, report, tier="flash")
+        run_pdf_batch(office, out, work, options, report, tier="flash", on_done=on_done)
     if pending:
         report("mineru", f"MinerU: PDF {len(pending)}편", total=len(pending))
-        run_pdf_batch(pending, out, work, options, report)
+        run_pdf_batch(pending, out, work, options, report, on_done=on_done)
     results = [j.result for j in jobs]
     report("finish", level="debug", total=len(results), ok=sum(r.done for r in results))
     return results
 
 
 def convert_mineru_zip(zip_path: Path, out: Path, *, pdf: Path | None = None, options: Options | None = None,
-                       progress: ProgressFn | None = None, slug: str | None = None, **kw) -> DocResult:
-    """이미 있는 MinerU zip에서 다시 만든다(GPU 없이). pdf가 있으면 글자층 검사와 재처리(fix)에 쓴다."""
+                       progress: ProgressFn | None = None, slug: str | None = None, input: str | None = None,
+                       **kw) -> DocResult:
+    """이미 있는 MinerU zip에서 다시 만든다(GPU 없이). pdf가 있으면 글자층 검사와 재처리(fix)에 쓴다.
+    input: 처음 받은 입력(서재에서 다시 만들 때 원래 파일 이름을 지킨다. 없으면 pdf 또는 zip 경로)."""
     options = _options(options, kw)
     report = Reporter(progress)
     zip_path, out = Path(zip_path), Path(out)
@@ -589,8 +621,8 @@ def convert_mineru_zip(zip_path: Path, out: Path, *, pdf: Path | None = None, op
         raise InputNotFound(f"PDF가 없다: {pdf}", input=str(pdf))
     pdf = Path(pdf).resolve() if pdf else None
     name = pdf.stem if pdf else zip_path.stem
-    job = Job(str(pdf) if pdf else str(zip_path), pdf, arxiv.id_from_pdf(pdf) if pdf else None, slug or slugify(name),
-              kind="mineru_zip")
+    job = Job(input or (str(pdf) if pdf else str(zip_path)), pdf, arxiv.id_from_pdf(pdf) if pdf else None,
+              slug or slugify(name), kind="mineru_zip")
     job.meta.update(input=job.input)
     report("plan", level="debug", total=1, options=options.to_dict(), jobs=[{"input": job.input, "slug": job.slug}])
     try:

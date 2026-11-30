@@ -18,15 +18,86 @@ from ..core.document import Asset, Block, Document, Meta, Page, Reference, Span
 from ..core.registry import register
 from ..core.tables import grid
 from ..errors import MinerUOutputInvalid
-from ..util import join_continued, slim_html
+from ..util import join_continued, plain_title, slim_html
 
 FURNITURE_TYPES = {"header": "header", "footer": "footer", "page_number": "page_number", "aside_text": "aside"}
+_ROMAN = re.compile(r"[ivxlcdm]{1,8}", re.I)
+_ARTICLE_PAGE = re.compile(r"\d{4,8}-\d{1,3}")  # 논문 번호-쪽(055032-3, Phys. Rev.·IOP)
+
+
+def page_label(text: str) -> str | None:
+    """MinerU page_number 블록 글에서 인쇄된 쪽 번호. '12', '- 12 -', 'Page 12', '12 of 20', 'xii', 'S3', '055032-3'."""
+    t = inline(text)
+    t = re.sub(r"^(?:page|p\.|pp\.|pg\.|seite|s\.)\s*", "", t, flags=re.I)
+    t = t.strip(" -–—·|•[]()")
+    m = re.fullmatch(r"(\d{1,5})(?:\s*(?:/|of)\s*\d{1,5})?", t, re.I)
+    if m:
+        return m.group(1)
+    if _ARTICLE_PAGE.fullmatch(t) or re.fullmatch(r"[A-Z]{1,2}\d{1,4}", t):
+        return t
+    if _ROMAN.fullmatch(t):
+        return t
+    return None
+
+
+_EDGE_ARTICLE_PAGE = re.compile(r"^(\d{4,8}-\d{1,3})\b|\b(\d{4,8}-\d{1,3})$")
+
+
+def edge_label(text: str) -> str | None:
+    """머리글·바닥글에 섞인 쪽 번호: 글 전체가 쪽 번호이거나('5', '123503-4'), 앞·뒤에 논문 번호-쪽이 붙은 것
+    ('123503-2 Lee, Kim, and Chung', '22, 123503-1')."""
+    lab = page_label(text)
+    if lab:
+        return lab
+    m = _EDGE_ARTICLE_PAGE.search(inline(text))
+    return (m.group(1) or m.group(2)) if m else None
+
+
+def assign_page_labels(doc: Document, found: dict[int, str]) -> None:
+    """찾은 인쇄 쪽 번호를 Page.label에 둔다. 숫자 번호는 'PDF 쪽 - 인쇄 쪽' 차이가 대부분과 같아야 한다(어긋난 것은 버림).
+    같은 차이가 3쪽 이상이면 그 사이 번호 없는 쪽(장 첫 쪽 등)을 메운다(extra.label_inferred)."""
+    if not found:
+        return
+    num = {p: int(v) for p, v in found.items() if v.isdigit()}
+    keep = dict(found)
+    offset = None
+    if len(num) >= 2:
+        from collections import Counter
+
+        offset, n = Counter(v - p for p, v in num.items()).most_common(1)[0]
+        if n >= 0.6 * len(num):
+            for p, v in num.items():
+                if v - p != offset:
+                    keep.pop(p, None)
+        else:
+            offset = None
+    pages = {pg.number: pg for pg in doc.pages}
+    for p, v in keep.items():
+        if p in pages:
+            pages[p].label = v
+    agree = [p for p, v in num.items() if offset is not None and v - p == offset]
+    if offset is not None and len(agree) >= 3:
+        for p in range(min(agree), max(agree) + 1):
+            pg = pages.get(p)
+            if pg is not None and pg.label is None and p + offset > 0:
+                pg.label = str(p + offset)
+                pg.extra["label_inferred"] = True
 ARXIV_STAMP = re.compile(r"arXiv:\s*([a-z\-]+(?:\.[A-Z]{2})?/\d{7}|\d{4}\.\d{4,5})(v\d+)?", re.I)
 
 
 def inline(text: str) -> str:
     text = slim_html(text or "")
     return re.sub(r"[ \t]+", " ", text).strip()
+
+
+_REF_NUM = re.compile(r"^\s*(\d{1,3})\s*<su[bp]>([^<]{1,4})</su[bp]>")
+
+
+def ref_text(text: str) -> str:
+    """참고문헌 한 항목. AIP 위첨자 번호가 첫 저자 이니셜을 아래첨자로 끌고 간 '1<sub>I</sub>. Langmuir'를
+    '[1] I. Langmuir'로."""
+    t = inline(text)
+    return _REF_NUM.sub(lambda m: f"[{m.group(1)}] {m.group(2)}", t, count=1)
 
 
 def load_structured(zip_path: Path) -> dict:
@@ -48,6 +119,8 @@ class _Builder:
         self.last: Block | None = None
         self.notes: list[Block] = []
         self.group = 0
+        self.labels: dict[int, str] = {}  # PDF 쪽 → 인쇄된 쪽 번호(page_number 블록)
+        self.edge_labels: dict[int, str] = {}  # 머리글·바닥글에 섞인 쪽 번호(page_number 블록이 없는 쪽에만 쓴다)
 
     def block(self, type_: str, content: str = "", *, page: int, bbox=None, **kw) -> Block:
         return Block(type_, content, page=page, bbox=list(bbox) if bbox else None, source=self.source, **kw)
@@ -111,6 +184,14 @@ class _Builder:
             bbox = b.get("bbox")
             if t in FURNITURE_TYPES:
                 blk = self.block(FURNITURE_TYPES[t], inline(c), page=pno, bbox=bbox)
+                if t == "page_number" and pno not in self.labels:
+                    lab = page_label(c)
+                    if lab:
+                        self.labels[pno] = lab
+                elif t in ("header", "footer") and pno not in self.edge_labels:
+                    lab = edge_label(c)
+                    if lab:
+                        self.edge_labels[pno] = lab
                 if t == "aside_text":
                     m = ARXIV_STAMP.search(c)
                     if m:
@@ -120,7 +201,7 @@ class _Builder:
                 continue
             if t == "ref_text":
                 if c:
-                    self.doc.references.append(Reference(inline(c), page=pno, bbox=list(bbox) if bbox else None,
+                    self.doc.references.append(Reference(ref_text(c), page=pno, bbox=list(bbox) if bbox else None,
                                                          source=self.source))
                 continue
             if t == "page_footnote":
@@ -138,7 +219,7 @@ class _Builder:
             if t == "doc_title":
                 self.put(self.block("title", inline(c), page=pno, bbox=bbox, level=1), "title")
                 if not self.doc.meta.title:
-                    self.doc.meta.title = inline(c)
+                    self.doc.meta.title = plain_title(inline(c)) or None
             elif t == "paragraph_title":
                 level = min(6, max(2, int(b.get("level") or 2)))
                 self.put(self.block("heading", inline(c), page=pno, bbox=bbox, level=level), "title")
@@ -200,6 +281,7 @@ def from_structured(sc: dict, *, zip_path: Path | None = None, pdf: Path | None 
     for p in pages:
         bld.page(p)
     bld.flush_notes()
+    assign_page_labels(doc, {**bld.edge_labels, **bld.labels})
     return doc
 
 

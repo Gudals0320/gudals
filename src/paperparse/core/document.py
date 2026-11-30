@@ -134,15 +134,16 @@ class Asset:
 
 @dataclass
 class Page:
-    number: int  # 1부터
+    number: int  # 1부터(PDF 쪽 순서, 출판사 표지 포함)
     width: float | None = None  # pt
     height: float | None = None
     kind: str = "body"  # body | cover(출판사 표지, 출력에서 빠짐)
+    label: str | None = None  # 인쇄된 쪽 번호(MinerU page_number 블록에서). extra.label_inferred면 앞뒤 쪽에서 메운 것
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return _clean({"number": self.number, "width": self.width, "height": self.height, "kind": self.kind,
-                       "extra": self.extra})
+                       "label": self.label, "extra": self.extra})
 
     @classmethod
     def from_dict(cls, d: dict) -> "Page":
@@ -201,7 +202,8 @@ class Document:
     pages: list[Page] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
     fixes: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)  # 결과를 믿기 전에 볼 것(빠진 그림, 깨졌을 수 있는 표, 스캔 쪽 …)
+    notes: list[str] = field(default_factory=list)  # 알림일 뿐 품질 문제가 아닌 것(걷어 낸 LaTeX 구문, 대조 못 함 …)
     page_scores: dict[int, tuple[float, float]] = field(default_factory=dict)  # 쪽 → (글자층 회수율, 정밀도)
     extra: dict = field(default_factory=dict)
     _next_id: int = field(default=0, repr=False, compare=False)
@@ -287,6 +289,7 @@ class Document:
             "issues": [i.to_dict() for i in self.issues],
             "fixes": list(self.fixes),
             "warnings": list(self.warnings),
+            "notes": list(self.notes),
             "page_scores": {str(k): [round(a, 4), round(b, 4)] for k, (a, b) in self.page_scores.items()},
             "extra": self.extra,
         }
@@ -305,6 +308,7 @@ class Document:
             issues=[Issue.from_dict(i) for i in d.get("issues", [])],
             fixes=list(d.get("fixes", [])),
             warnings=list(d.get("warnings", [])),
+            notes=list(d.get("notes", [])),
             page_scores={int(k): (v[0], v[1]) for k, v in d.get("page_scores", {}).items()},
             extra=d.get("extra", {}),
         )
@@ -319,6 +323,26 @@ class Document:
     @classmethod
     def from_json(cls, text: str) -> "Document":
         return cls.from_dict(json.loads(text))
+
+
+# 예전 판이 warnings에 넣던 알림(품질 문제가 아님). 예전 결과를 읽을 때 notes로 옮긴다.
+NOTE_PREFIXES = ("걷어 낸 구문:", "원문 PDF가 없어 LaTeX 변환을 글자층과 대조하지 못함", "arXiv 원문 PDF를 받지 못했다",
+                 "Crossref 조회를 멈췄다")
+
+
+def split_notes(warnings: list[str], notes: list[str] | None = None) -> tuple[list[str], list[str]]:
+    """(진짜 경고, 알림). 예전 판이 경고로 적은 알림(NOTE_PREFIXES)을 알림으로 옮긴다."""
+    from ..texsource import DROP_ENVS  # 예전 '걷어 낸 구문'에 그림 환경이 섞였으면 경고로 둔다(그림이 빠졌다)
+
+    def is_note(w) -> bool:
+        w = str(w)
+        if not w.startswith(NOTE_PREFIXES):
+            return False
+        return not (w.startswith("걷어 낸 구문:") and any(f" {e} " in f" {w} " for e in DROP_ENVS))
+
+    real = [w for w in warnings if not is_note(w)]
+    moved = [w for w in warnings if is_note(w)]
+    return real, list(notes or []) + [w for w in moved if w not in (notes or [])]
 
 
 _FIELDS: dict[str, set[str]] = {c.__name__: {f.name for f in fields(c)} for c in (Block, Reference, Asset, Page, Meta, Issue)}

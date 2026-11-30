@@ -674,8 +674,12 @@ def convert(src: texsource.Source, workdir: Path, *, input: str | None = None, a
     w.resolve()
     for b, (n, text) in zip([b for b in doc.blocks if b.type == "footnote"], w.notes):
         b.content = text
-    if src.removed:
-        w.warnings.append("걷어 낸 구문: " + ", ".join(f"{k} {v}" for k, v in sorted(src.removed.items())))
+    drawn = {k: v for k, v in src.removed.items() if k in texsource.DROP_ENVS}  # 그림 내용이 빠졌다: 경고
+    layout = {k: v for k, v in src.removed.items() if k not in texsource.DROP_ENVS}  # 꾸밈·전처리 구문: 알림
+    if drawn:
+        w.warnings.append("그리지 못한 그림(TikZ 등, 캡션만 남음): " + ", ".join(f"{k} {v}" for k, v in sorted(drawn.items())))
+    if layout:
+        doc.notes.append("걷어 낸 구문: " + ", ".join(f"{k} {v}" for k, v in sorted(layout.items())))
     doc.warnings.extend(w.warnings)
     doc.meta.tools = {"pandoc": {"version": texsource.pandoc_version(pandoc), "seconds": round(secs, 2)},
                       "latex": {"main": src.main.relative_to(src.root).as_posix(), "files": src.files,

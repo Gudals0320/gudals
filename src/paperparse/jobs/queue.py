@@ -40,6 +40,7 @@ class Tracker:
         self.stage, self.message, self.doc = p.get("stage", "start"), p.get("message", ""), None
         self.current = self.total = None
         self.gpu_wait = False
+        self.mineru: dict | None = None  # MinerU 진행 틱(elapsed, pages_done, pages_total, step)
 
     def feed(self, ev: dict) -> None:
         st, data, slug = ev["stage"], ev.get("data") or {}, ev.get("doc")
@@ -60,6 +61,12 @@ class Tracker:
             for d in self.docs.values():
                 if d["status"] == "pending":
                     d["status"] = "running"
+        if st == "mineru" and "elapsed" in data:
+            self.mineru = {k: data.get(k) for k in ("elapsed", "pages_done", "pages_total", "step")}
+            done, total = data.get("pages_done") or 0, data.get("pages_total")
+            self.message = f"MinerU {int(data['elapsed'])}초" + (f" · 쪽 {done}/{total}" if total else "")
+        elif st not in ("mineru", "gpu_wait"):
+            self.mineru = None
         if st not in ("finish",):
             self.stage = st
         self.gpu_wait = st == "gpu_wait"
@@ -73,11 +80,16 @@ class Tracker:
         n = len(docs)
         fin = sum(d["status"] in ("ok", "failed") for d in docs)
         running = sum(d["status"] == "running" for d in docs)
-        pct = int(100 * (fin + 0.5 * running) / n) if n else 0
+        frac = 0.5
+        m = self.mineru if self.stage == "mineru" else None
+        if m and m.get("pages_total"):
+            frac = min(0.9, 0.05 + 0.85 * (m.get("pages_done") or 0) / m["pages_total"])
+        pct = int(100 * (fin + frac * running) / n) if n else 0
         return {"stage": self.stage, "label": STAGE_LABELS.get(self.stage, self.stage), "message": self.message,
                 "doc": self.doc, "current": self.current, "total": self.total, "percent": min(pct, 99 if running else 100),
-                "docs": docs, "gpu_wait": self.gpu_wait,
-                "indeterminate": self.stage in ("mineru", "gpu_wait", "arxiv", "plan", "start")}
+                "docs": docs, "gpu_wait": self.gpu_wait, "mineru": m,
+                "indeterminate": self.stage in ("gpu_wait", "arxiv", "plan", "start") or (
+                    self.stage == "mineru" and not (m and m.get("pages_total")))}
 
 
 @dataclass
@@ -88,6 +100,7 @@ class JobContext:
     emit: Callable[[dict], None]
     cancelled: Callable[[], bool]
     data: dict = field(default_factory=dict)
+    publish: Callable[[dict], None] | None = None  # 문서 기록을 작업이 끝나기 전에 서재에 넣는다(끝난 문서부터)
 
     def report(self, stage: str, message: str = "", **kw) -> None:
         self.emit(make_event(stage, message, **kw))
@@ -243,7 +256,13 @@ class JobQueue:
             who = f"(pid {holder.get('pid')})" if holder else ""
             emit(make_event("gpu_wait", f"GPU를 다른 프로그램이 쓰는 중{who}: 끝나면 시작한다", holder=holder))
 
-        ctx = JobContext(job, self.home, self.home / "jobs" / jid, emit, cancelled)
+        published: set[str] = set()
+
+        def publish(rec: dict) -> None:
+            self._notify("document", self.store.put_document(rec))
+            published.add(rec["id"])
+
+        ctx = JobContext(job, self.home, self.home / "jobs" / jid, emit, cancelled, publish=publish)
         gpu.set_hooks(on_wait, cancelled)
         status, result, error = "failed", None, None
         try:
@@ -265,6 +284,8 @@ class JobQueue:
             with self.cond:
                 self._cancel.discard(jid)
         for rec in ctx.data.get("documents", []):  # runner가 서재 폴더에 옮긴 문서(취소돼도 이미 옮긴 것)
+            if rec["id"] in published:
+                continue
             try:
                 self._notify("document", self.store.put_document(rec))
             except Exception:  # noqa: BLE001

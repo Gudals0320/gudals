@@ -231,11 +231,15 @@ def repair(doc: Document, ctx) -> Document:
     flagged = sorted({i.page for i in issues if i.kind in rerun_kinds})
     alt_pages: dict[int, Document] = {}
     if ctx is not None and ctx.fix and flagged and ctx.pdf is not None:
-        ctx.emit("process", f"  {ctx.slug}: {len(flagged)}쪽 {alt} 모드로 재처리", level="debug",
+        ctx.emit("process", f"  {ctx.slug}: {len(flagged)}쪽({', '.join(map(str, flagged))}) {alt} 모드로 재처리(MinerU 다시)",
                  processor="repair", pages=flagged)
+
+        def tick(d: dict) -> None:  # 재처리도 MinerU라 오래 걸린다: 같은 진행 틱(쪽 수는 다시 읽는 쪽만)
+            ctx.emit("mineru", level="debug", processor="repair", **{**d, "pages_total": len(flagged)})
+
         try:
             z = mineru.run([ctx.pdf], ctx.workdir / f"fix-{alt}", exe=ctx.mineru_exe, ocr_mode=alt,
-                           pages=",".join(str(p) for p in flagged), log_name="mineru-fix.log")[ctx.pdf]
+                           pages=",".join(str(p) for p in flagged), log_name="mineru-fix.log", on_tick=tick)[ctx.pdf]
             alt_pages = _alt_pages(mineru.load(z), z)
         except PaperparseError as e:
             doc.warnings.append(f"재처리 실패: {e}")

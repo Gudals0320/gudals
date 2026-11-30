@@ -4,6 +4,8 @@
 - 캐시: <home>/cache/crossref/<sha1>.json(같은 글은 다시 묻지 않는다). 요청 사이 간격 MIN_INTERVAL초(프로세스 안 공용).
 - 검증: 후보 제목이 참고문헌 제목과 거의 같고(정규화 후 유사도 ≥ TITLE_MIN, 또는 참고문헌 글 속에 그대로 있음),
   연도가 있으면 ±1년, 첫 저자 성이 있으면 후보 저자 중 첫째와 같아야 받는다. arXiv DOI(10.48550/arXiv.…)면 arXiv ID도.
+  제목 없는 물리학식 참고문헌('M. H. Lee, …, J. Appl. Phys. 101, 033305 (2007).')은 연도가 같고 첫 저자 성이 같고
+  후보의 권(volume)과 첫 쪽(또는 논문 번호)이 참고문헌 글의 숫자로 그대로 있을 때만 받는다.
 - 쓰는 곳: 처리기 crossref(processors/crossref.py, Reference.extra에 doi·arxiv_id·resolved를 남김) →
   bibtex 출력기가 references.bib/json에 넣는다. bibtex.ENRICHERS(또는 export(enrich=))에는 enricher(client)를 넣는다.
 """
@@ -87,8 +89,9 @@ class Client:
     def search(self, text: str) -> list[dict]:
         q = " ".join(text.split())[:400]
         url = f"{API}?" + urllib.parse.urlencode({"query.bibliographic": q, "rows": self.rows,
-                                                   "select": "DOI,title,author,issued,type,container-title"})
-        data = self._cached("q:" + q, url)
+                                                   "select": "DOI,title,author,issued,type,container-title,volume,"
+                                                             "page,article-number"})
+        data = self._cached("q2:" + q, url)  # q2: 권·쪽을 함께 받는 판(예전 캐시는 다시 묻는다)
         return list((data.get("message") or {}).get("items") or [])
 
 
@@ -115,7 +118,7 @@ def verify(fields: dict, item: dict) -> float | None:
     elif len(cand) >= 20 and f" {cand} " in f" {raw} ":
         sim = 0.95
     else:
-        return None
+        return _verify_by_numbers(fields, item)
     y, cy = fields.get("year"), _year(item)
     if y and cy and abs(int(str(y)[:4]) - cy) > 1:
         return None
@@ -127,6 +130,24 @@ def verify(fields: dict, item: dict) -> float | None:
         if first and first not in cauth[:2] and not any(first in a or a in first for a in cauth[:1]):
             return None
     return round(min(sim, 1.0), 3)
+
+
+def _verify_by_numbers(fields: dict, item: dict) -> float | None:
+    """제목 없는 참고문헌: 연도 같음 + 첫 저자 성 같음 + 후보의 권과 첫 쪽(논문 번호)이 글 속 숫자로 있음."""
+    y, cy = fields.get("year"), _year(item)
+    if not (y and cy and int(str(y)[:4]) == cy):
+        return None
+    vol = str(item.get("volume") or "").strip()
+    page = str(item.get("page") or item.get("article-number") or "").split("-")[0].strip()
+    nums = set(re.findall(r"\d+", fields.get("raw") or ""))
+    if not (vol and page and vol in nums and page in nums):
+        return None
+    authors = [a for a in (fields.get("authors") or []) if a != "others"]
+    cauth = [R.surname(a.get("family") or a.get("name") or "") for a in (item.get("author") or [])]
+    first = R.surname(authors[0]) if authors else ""
+    if not (first and cauth and cauth[0] and (first == cauth[0] or first in cauth[0] or cauth[0] in first)):
+        return None
+    return 0.9
 
 
 def resolve(fields: dict, client: Client) -> dict | None:

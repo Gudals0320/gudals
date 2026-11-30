@@ -17,6 +17,10 @@ dependencies = [
   "pillow>=10",
 ]
 
+[project.optional-dependencies]
+# 시험: uv pip install -e ".[test]" (fastapi TestClient가 httpx를 쓴다)
+test = ["pytest>=8", "httpx>=0.27"]
+
 [project.scripts]
 paperparse = "paperparse.cli:main"
 parse-cli = "paperparse.agentcli:main"

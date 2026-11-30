@@ -1,17 +1,25 @@
-"""출판사가 앞에 붙이는 표지(IOP 등)를 찾아 그 쪽을 뺀다. 쪽은 Page.kind = "cover"로 남는다."""
+"""출판사가 앞에 붙이는 표지(IOP, AIP Publishing)를 찾아 그 쪽을 뺀다. 쪽은 Page.kind = "cover"로 남는다.
+표지의 제목(AIP의 'RESEARCH ARTICLE | 날짜' 등)을 문서 제목으로 잡았으면 남은 첫 제목으로 바꾼다."""
 from __future__ import annotations
 
 import re
 
 from ..core.document import Document
 from ..core.registry import register
+from ..util import plain_title
 
 COVER_MARKERS = (("to cite this article", "you may also like"), ("to cite this article", "view the article online"))
+# AIP Publishing(Phys. Plasmas, J. Appl. Phys., Rev. Sci. Instrum., APL …) 내려받기 표지
+AIP_MARKER = "articles you may be interested in"
+AIP_ALSO = ("check for updates", "view online", "export citation", "aip publishing", "american institute of physics",
+            "doi.org/10.1063")
 
 
 def is_cover_text(text: str) -> bool:
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).lower()  # [article online](url) → article online
-    return any(all(m in text for m in group) for group in COVER_MARKERS)
+    if any(all(m in text for m in group) for group in COVER_MARKERS):
+        return True
+    return AIP_MARKER in text and any(m in text for m in AIP_ALSO)
 
 
 def page_text(doc: Document, number: int) -> str:
@@ -38,5 +46,11 @@ def drop_covers(doc: Document, ctx=None) -> Document:
     first = doc.page(1)
     if first is not None and (first.kind == "cover" or is_cover(doc, 1)):
         first.kind = "cover"
+        cover_titles = {b.content for b in doc.blocks if b.type == "title" and b.page == 1}
         doc.remove_page(1)
+        if doc.meta.title is None or doc.meta.title in cover_titles:
+            t = next((b.content for b in doc.blocks if b.type == "title" and b.content), None)
+            if t is None:
+                t = next((b.content for b in doc.blocks if b.type == "heading" and b.content), None)
+            doc.meta.title = plain_title(t) if t else doc.meta.title
     return doc

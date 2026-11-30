@@ -27,6 +27,8 @@ SHORT = {"markdown": "md", "latex": "tex", "typst": "typ", "html": "html", "docx
 ORDER = ("markdown", "document_json", "latex", "typst", "html", "docx", "json_chunks", "assets", "bibtex")
 BASE = ("markdown", "document_json")  # always made: paper.md for reading, document.json for adding formats later
 MARKER = ".paperparse"  # same marker as watch folders: a folder parse-cli may overwrite
+WEAK = 0.6  # page text-layer agreement below this: verdict check (the MinerU route re-checks such pages itself)
+SOFT = 0.8  # WEAK..SOFT: listed as soft_pages, verdict unchanged (usually figure labels / math in the text layer)
 
 
 def parse_formats(spec: str | None) -> list[str]:
@@ -82,8 +84,11 @@ class Library:
     def __init__(self, home: Path):
         from ..jobs.store import Store
 
+        from ..jobs.runner import migrate_notes
+
         self.home = Path(home).resolve()
         self.store = Store(self.home / "paperparse.sqlite")
+        migrate_notes(self.store, self.home)  # 예전 판이 경고로 적은 알림을 notes로(한 번만, 표시 파일로 건너뜀)
 
     def close(self) -> None:
         self.store.close()
@@ -233,6 +238,30 @@ class Library:
         (dest / MARKER).write_text(json.dumps({"doc": rec["id"], "library": str(self.home)}), encoding="utf-8")
         return dest
 
+    def mineru_rate(self, last: int = 30) -> tuple[float | None, int]:
+        """(median seconds per page of this library's recent MinerU conversions incl. model load share, samples)."""
+        rates = []
+        for rec in self.store.list_documents(limit=400):
+            if rec.get("route") != "mineru" or not rec.get("pages"):
+                continue
+            m = self.meta(rec)
+            t = m.get("timings")
+            if isinstance(t, dict):  # GPU time only: the MinerU batch share plus re-checks (no Crossref, no I/O)
+                if not t.get("mineru"):
+                    continue  # rebuilt from a stored MinerU zip: no MinerU run, says nothing about speed
+                s = t["mineru"] + t.get("repair", 0)
+            else:  # results from before timings were recorded
+                s = m.get("seconds")
+                if not isinstance(s, (int, float)) or s / rec["pages"] < 0.3:
+                    continue
+            rates.append(s / rec["pages"])
+            if len(rates) >= last:
+                break
+        if not rates:
+            return None, 0
+        rates.sort()
+        return round(rates[len(rates) // 2], 2), len(rates)
+
     # trust ------------------------------------------------------------------
     def meta(self, rec: dict) -> dict:
         try:
@@ -241,17 +270,33 @@ class Library:
             return {}
 
     def trust(self, rec: dict, meta: dict | None = None) -> dict:
-        """How far to trust a result: warnings, fixes, weak pages (text-layer agreement < 0.8), rejected routes."""
+        """How far to trust a result. Verdict rules (also in 'parse-cli guide trust'):
+        check = a real warning, or a weak page (text-layer recall or precision < WEAK, the engine's own re-check
+        threshold). Not counted: notes (routine cleanup, lookups that could not run), fixes (already repaired),
+        soft pages (agreement WEAK..SOFT: usually figure labels or math the text layer spells out)."""
+        from ..core.document import split_notes
+
         m = meta if meta is not None else self.meta(rec)
-        weak = []
+        weak, soft = [], []
         for page, sc in sorted((m.get("page_scores") or {}).items(), key=lambda kv: int(kv[0])):
-            if isinstance(sc, (list, tuple)) and len(sc) >= 2 and (sc[0] < 0.8 or sc[1] < 0.8):
-                weak.append({"page": int(page), "recall": sc[0], "precision": sc[1]})
-        warnings, fixes, issues = m.get("warnings") or [], m.get("fixes") or [], m.get("issues") or []
+            if not (isinstance(sc, (list, tuple)) and len(sc) >= 2):
+                continue
+            row = {"page": int(page), "recall": sc[0], "precision": sc[1]}
+            if min(sc[0], sc[1]) < WEAK:
+                weak.append(row)
+            elif min(sc[0], sc[1]) < SOFT:
+                soft.append(row)
+        warnings, notes = split_notes(m.get("warnings") or [], m.get("notes"))  # older results kept notes in warnings
+        fixes, issues = m.get("fixes") or [], m.get("issues") or []
         pdf = Path(rec["out_dir"]) / "source" / "original.pdf"
+        reasons = [f"warning: {w}" for w in warnings] + \
+                  [f"weak page {w['page']} (recall {w['recall']}, precision {w['precision']})" for w in weak]
+        checked = bool(m.get("page_scores")) or any(
+            isinstance(m.get(k), dict) and "recall" in m[k] for k in ("arxiv_vs_pdf", "latex_vs_pdf"))
         out = {
-            "route": rec.get("route"), "warnings": warnings, "fixes": fixes, "issues": issues, "weak_pages": weak,
-            "verdict": "check" if (warnings or weak) else "ok",
+            "route": rec.get("route"), "verdict": "check" if reasons else "ok", "reasons": reasons,
+            "warnings": warnings, "notes": notes, "fixes": fixes, "issues": issues, "weak_pages": weak,
+            "soft_pages": soft, "checked_against_pdf": checked,
             "original_pdf": str(pdf) if pdf.exists() else None,
         }
         for k in ("arxiv_rejected", "latex_rejected", "arxiv_vs_pdf", "latex_vs_pdf", "latexml_errors"):
@@ -278,7 +323,8 @@ def summary(rec: dict) -> dict:
     return {"id": rec["id"], "title": rec.get("title"), "slug": rec["slug"], "route": rec.get("route"),
             "pages": rec.get("pages"), "tokens": rec.get("tokens") or {}, "dir": rec["out_dir"],
             "input": rec.get("source_input"), "arxiv_id": src.get("arxiv_id"),
-            "warnings": c.get("warnings", 0), "fixes": c.get("fixes", 0), "created": rec.get("created"),
+            "warnings": c.get("warnings", 0), "notes": c.get("notes", 0), "fixes": c.get("fixes", 0),
+            "created": rec.get("created"),
             "updated": rec.get("updated")}
 
 

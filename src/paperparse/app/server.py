@@ -34,6 +34,7 @@ import shutil
 import sys
 import threading
 import time
+import traceback
 import urllib.request
 import webbrowser
 import zipfile
@@ -149,6 +150,12 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
     for sub in ("uploads", "docs", "jobs", "cache"):
         (home / sub).mkdir(parents=True, exist_ok=True)
     store = Store(home / "paperparse.sqlite")
+    try:
+        from ..jobs.runner import migrate_notes
+
+        migrate_notes(store, home)  # 예전 판이 경고로 적은 알림을 notes로(한 번만)
+    except Exception:  # noqa: BLE001  옮기지 못해도 서버는 뜬다
+        traceback.print_exc()
     queue = JobQueue(store, home, runner)
     index = LibraryIndex(home / "library.sqlite")
     started = now()
@@ -617,7 +624,7 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             if not zp.exists():
                 raise ApiError(409, "no_mineru_zip", "남겨 둔 MinerU 결과가 없다(arXiv 경로 문서)")
             inputs = [{"kind": "mineru_zip", "value": str(zp), "name": doc["slug"],
-                       "pdf": str(pdf) if pdf.exists() else None}]
+                       "pdf": str(pdf) if pdf.exists() else None, "input": doc.get("source_input")}]
         elif mode == "input":
             if src.get("arxiv_id") and opts.get("source") != "pdf" and (doc.get("route") == "arxiv-html" or not pdf.exists()):
                 inputs = [{"kind": "arxiv", "value": src["arxiv_id"], "name": src["arxiv_id"]}]
