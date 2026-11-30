@@ -192,6 +192,8 @@ def test_mineru_run_ticks_and_kills_on_cancel(tmp_path, monkeypatch):
     log = tmp_path / "m" / "mineru.log"
 
     class FakePopen:
+        pid = 0  # taskkill on pid 0 fails harmlessly
+
         def __init__(self, cmd, **kw):
             self.fh = kw["stdout"]
 
@@ -216,11 +218,16 @@ def test_mineru_run_ticks_and_kills_on_cancel(tmp_path, monkeypatch):
             raise gpu.Cancelled()
 
     monkeypatch.setattr(mineru.subprocess, "Popen", FakePopen)
+    killed_tree = []
+    monkeypatch.setattr(mineru.subprocess, "run", lambda cmd, **kw: killed_tree.append(cmd))  # taskkill /T on Windows
     pdf = tmp_path / "a.pdf"
     pdf.write_bytes(b"%PDF")
     with pytest.raises(gpu.Cancelled):
         mineru.run([pdf], tmp_path / "m", exe=tmp_path / "mineru-kit.exe", on_tick=on_tick, tick=0)
     assert state["killed"] and not gpu.state()["locked"]
+    import os
+
+    assert (killed_tree and killed_tree[0][:4] == ["taskkill", "/T", "/F", "/PID"]) if os.name == "nt" else True
     assert ticks[0]["elapsed"] == 0.0
     last = ticks[-1]
     assert last["pages_done"] == 10 and last["step"] == {"name": "Layout Predict", "n": 4, "total": 8}

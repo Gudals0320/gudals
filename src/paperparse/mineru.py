@@ -74,6 +74,20 @@ class LogWatcher:
         return {"pages_done": self.pages_done, "step": self.step}
 
 
+def _kill_tree(proc) -> None:
+    """MinerU를 끝낸다. mineru-kit.exe는 python 자식을 띄우는 실행 파일이라 Windows에서는 자식까지(taskkill /T)."""
+    if os.name == "nt":
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+    proc.wait()
+
+
 def run(pdfs: list[Path], outdir: Path, *, exe: Path | None = None, tier: str = "standard",
         ocr_mode: str = "auto", pages: str | None = None, log_name: str = "mineru.log",
         on_tick: Callable[[dict], None] | None = None, tick: float = 5.0) -> dict[Path, Path]:
@@ -117,8 +131,7 @@ def run(pdfs: list[Path], outdir: Path, *, exe: Path | None = None, tier: str = 
                     fh.flush()
                     on_tick({"elapsed": round(last - t0, 1), "pages_total": total, **watch.poll()})
         except BaseException:
-            proc.kill()
-            proc.wait()
+            _kill_tree(proc)
             raise
     result = {p: outdir / f"{p.stem}.zip" for p in pdfs if (outdir / f"{p.stem}.zip").exists()}
     if not result:
