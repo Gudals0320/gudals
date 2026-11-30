@@ -129,7 +129,12 @@ export function renderBlock(b, ctx) {
     }
     case 'footnote': return '<div class="fn">' + (b.label ? '<sup>' + escapeHtml(b.label) + '</sup> ' : '') + inline(c, opts) + '</div>';
     case 'references': return ctx.referencesHtml ? ctx.referencesHtml() : '<div class="refs-ptr">참고문헌</div>';
-    default: return '<p>' + inline(c, opts) + '</p>';
+    default:
+      // 목록(Office의 글머리표, LaTeX itemize/enumerate): 줄마다 '- ' 또는 '1. '이면 블록 Markdown으로
+      if (/^\s*(?:[-*]|\d+\.)\s/.test(c) && c.includes('\n') && c.split('\n').every((l) => /^\s*(?:[-*]|\d+\.)\s|^\s{2,}\S/.test(l))) {
+        return '<div class="list">' + blockMd(c, opts) + '</div>';
+      }
+      return '<p>' + inline(c, opts) + '</p>';
   }
 }
 
