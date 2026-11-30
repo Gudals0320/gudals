@@ -9,6 +9,9 @@
   --source auto|arxiv|pdf   # auto(기본): arXiv HTML 먼저, 안 되면 MinerU
   --no-fix                  # 검사·경고만 하고 재처리는 하지 않는다
   --ocr-mode auto|txt|ocr   # MinerU OCR 모드(기본 auto)
+  --formats markdown,document_json   # 출력기(기본 둘 다)
+  --json                    # 결과를 JSON으로 stdout(진행 글은 stderr). 입력 오류는 exit 2와 {"ok": false, "error": {"code", "message"}}
+  --from-mineru-zip ZIP [--pdf PDF]  # MinerU 없이 이미 있는 MinerU zip에서 다시 만든다
 ```
 
 논문마다 `out/<slug>/`에 다음을 쓴다.
@@ -18,6 +21,7 @@
 | `paper.md` | 본문. 머리말(제목, 출처, 쪽 수, 경고 수), 쪽마다 `<!-- p.N -->`, 수식은 `$…$`/`$$…$$`(식 번호는 `\tag{n}`), 병합 셀이 있는 표는 속성을 걷은 HTML |
 | `references.md` | 참고문헌. 본문에는 안내 한 줄만 남는다 |
 | `images/` | 그림·차트(MinerU 경로). arXiv 경로는 arxiv.org 이미지 주소를 링크한다 |
+| `document.json` | 문서 중간 표현(블록·쪽·좌표·캡션 연결·표 셀·참고문헌·경고). 다른 출력기와 앱의 입력 |
 | `meta.json` | 경로, 토큰 수, 쪽별 글자층 대조 점수, 찾은 문제·수정·경고 |
 | `structured_content.json` | MinerU 블록과 위치(MinerU 경로). 원문 좌표를 찾을 때 쓴다 |
 
