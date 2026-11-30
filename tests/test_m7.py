@@ -432,6 +432,25 @@ def test_reference_doi_from_link_and_doc_doi_without_markdown():
     assert R.norm_doi("https://doi.org/10.1063/1.2204352**") == "10.1063/1.2204352"
 
 
+def test_crossref_accepts_titleless_physics_reference_by_numbers(tmp_path):
+    from paperparse.core.document import Reference
+    from paperparse.exporters.bibtex import parse
+    from paperparse.library import crossref
+
+    item = {"DOI": "10.1063/1.2204352", "title": ["Floating probe for electron temperature and ion density measurement"],
+            "author": [{"family": "Lee", "given": "Min-Hyong"}, {"family": "Jang"}], "volume": "101",
+            "article-number": "033305", "issued": {"date-parts": [[2007, 2]]}}
+    other = dict(item, DOI="10.1063/9.9", volume="102")
+    c = crossref.Client(tmp_path, fetch=lambda url: {"message": {"items": [other, item]}}, interval=0)
+    f = parse(Reference("[10] M.H. Lee, S.H. Jang, C.W. Chung, J. Appl. Phys. 101 (2007) 033305."))
+    got = crossref.resolve(f, c)
+    assert got and got["doi"] == "10.1063/1.2204352" and got["score"] == 0.9
+    f2 = parse(Reference("[11] K. Kim, S. Park, J. Appl. Phys. 101 (2007) 033305."))  # other first author
+    assert crossref.resolve(f2, c) is None
+    f3 = parse(Reference("[12] M.H. Lee, S.H. Jang, C.W. Chung, J. Appl. Phys. 101 (2008) 033305."))  # other year
+    assert crossref.resolve(f3, c) is None
+
+
 # A6: LaTeXML leftovers -------------------------------------------------------------------------
 
 def test_latexml_drops_error_spans_and_lone_macros():
