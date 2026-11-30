@@ -22,8 +22,9 @@ from test_compile import load_paper  # noqa: E402
 
 from paperparse.core.registry import exporter  # noqa: E402
 
-ZIPS = Path(os.environ.get("PAPERPARSE_ZIPS", "D:/workspace/parser/results/_zip"))
-E2E = Path(os.environ.get("PAPERPARSE_E2E", "D:/workspace/parser/out/e2e"))
+REPO = Path(__file__).resolve().parents[1]
+ZIPS = Path(os.environ.get("PAPERPARSE_ZIPS", REPO / "results/_zip"))
+E2E = Path(os.environ.get("PAPERPARSE_E2E", REPO / "out/e2e"))
 
 
 def pdf_pages(p: Path) -> int | None:

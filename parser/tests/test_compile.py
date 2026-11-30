@@ -1,8 +1,8 @@
 """컴파일 시험: 합성 문서와 캐시된 실제 논문 11편(MinerU zip 8 + arXiv HTML 3)을 XeLaTeX와 Typst로 빌드한다.
 
 도구(xelatex, typst, pandoc)나 캐시 입력이 없으면 건너뛴다. 입력 위치:
-- PAPERPARSE_ZIPS: MinerU 결과 zip 폴더(기본 D:/workspace/parser/results/_zip)
-- PAPERPARSE_E2E: e2e 출력 폴더, 그 안의 .cache/arxiv/*.html(기본 D:/workspace/parser/out/e2e)
+- PAPERPARSE_ZIPS: MinerU 결과 zip 폴더(기본 results/_zip)
+- PAPERPARSE_E2E: e2e 출력 폴더, 그 안의 .cache/arxiv/*.html(기본 out/e2e)
 """
 import os
 import shutil
@@ -19,8 +19,9 @@ from paperparse.core.registry import importer, processor
 from paperparse.processors import DEFAULT_CHAINS
 from paperparse.exporters import latex, typst
 
-ZIPS = Path(os.environ.get("PAPERPARSE_ZIPS", "D:/workspace/parser/results/_zip"))
-E2E = Path(os.environ.get("PAPERPARSE_E2E", "D:/workspace/parser/out/e2e"))
+REPO = Path(__file__).resolve().parents[1]
+ZIPS = Path(os.environ.get("PAPERPARSE_ZIPS", REPO / "results/_zip"))
+E2E = Path(os.environ.get("PAPERPARSE_E2E", REPO / "out/e2e"))
 HAVE_XELATEX = bool(shutil.which("xelatex"))
 HAVE_TYPST = bool(shutil.which("typst")) and bool(shutil.which("pandoc"))
 

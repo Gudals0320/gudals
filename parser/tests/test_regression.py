@@ -12,7 +12,8 @@ import pytest
 
 from paperparse import pipeline
 
-E2E = Path(os.environ.get("PAPERPARSE_E2E", "D:/workspace/parser/out/e2e-m7"))
+REPO = Path(__file__).resolve().parents[1]
+E2E = Path(os.environ.get("PAPERPARSE_E2E", REPO / "out/e2e-m7"))
 CASES = sorted(p for p in E2E.glob("*/") if (p / "meta.json").exists() and not p.name.startswith(".")) if E2E.exists() else []
 
 

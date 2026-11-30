@@ -1,6 +1,6 @@
 """끝에서 끝까지: 캐시된 진짜 MinerU zip을 API로 넣어 작업 → 서재 문서 → 파일까지(GPU 없이).
 
-캐시(D:/workspace/parser/out/e2e/.work/mineru/*.zip)가 없으면 건너뛴다. PAPERPARSE_E2E_ZIP / PAPERPARSE_E2E_PDF로 바꿀 수 있다.
+캐시(out/e2e/.work/mineru/*.zip)가 없으면 건너뛴다. PAPERPARSE_E2E_ZIP / PAPERPARSE_E2E_PDF로 바꿀 수 있다.
 """
 import io
 import json
@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from paperparse.app.server import create_app
 from test_jobs import wait_for
 
-ZIP = Path(os.environ.get("PAPERPARSE_E2E_ZIP", "D:/workspace/parser/out/e2e/.work/mineru/"
+REPO = Path(__file__).resolve().parents[1]
+ZIP = Path(os.environ.get("PAPERPARSE_E2E_ZIP", str(REPO) + "/out/e2e/.work/mineru/"
                           "2016_Kim_Nonlinear_circuit_analysis_of_harmonic_currents.zip"))
 PDF = Path(os.environ.get("PAPERPARSE_E2E_PDF", "D:/legacy/Scholar/2016_Kim_Nonlinear_circuit_analysis_of_harmonic_currents.pdf"))
 

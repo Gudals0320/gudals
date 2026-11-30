@@ -368,7 +368,7 @@ def test_non_cover_first_page_kept():
 
 # QA: finished documents reach the library before the rest of the job ---------------------------
 
-ARXIV_HTML = Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html")
+ARXIV_HTML = Path(__file__).resolve().parents[1] / "out/e2e/.cache/arxiv/2611.22461v1.html"
 
 
 @pytest.mark.skipif(not ARXIV_HTML.exists(), reason="cached arXiv HTML")
@@ -515,11 +515,11 @@ def test_latexml_author_thanks_become_footnotes():
     assert "[^†]: Equal contribution." in md and "A. One[^†]" in md
 
 
-@pytest.mark.skipif(not Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html").exists(),
+@pytest.mark.skipif(not ARXIV_HTML.exists(),
                     reason="cached arXiv HTML")
 def test_arxiv_html_has_no_workshoptitle():
     from paperparse import latexml
 
-    html = Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html").read_text(encoding="utf-8")
+    html = ARXIV_HTML.read_text(encoding="utf-8")
     md = latexml.convert(html, "2611.22461v1").markdown
     assert "workshoptitle" not in md and md.lstrip().startswith("PALM:")

@@ -17,7 +17,7 @@ from paperparse.agentcli.contract import ERRORS
 from paperparse.errors import ERROR_CODES
 
 FIX = Path(__file__).parent / "fixtures" / "inputs"
-ARXIV_HTML = Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html")
+ARXIV_HTML = Path(__file__).resolve().parents[1] / "out/e2e/.cache/arxiv/2611.22461v1.html"
 
 
 @pytest.fixture(autouse=True)
