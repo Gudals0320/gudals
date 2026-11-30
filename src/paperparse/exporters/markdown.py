@@ -56,7 +56,10 @@ def printed_range(doc: Document) -> str | None:
     if not any(p.label != str(p.number) for p in pages):
         return None
     labels = [p.label for p in pages]
-    return labels[0] if len(labels) == 1 else f"{labels[0]}-{labels[-1]}"
+    if len(labels) == 1:
+        return labels[0]
+    sep = " to " if "-" in labels[0] + labels[-1] else "-"  # 093302-1 to 093302-5 (article numbers carry a dash)
+    return f"{labels[0]}{sep}{labels[-1]}"
 
 
 def body_parts(doc: Document, *, page_anchors: bool = True) -> list[str]:

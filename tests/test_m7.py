@@ -176,6 +176,29 @@ def test_heartbeat_prints_when_quiet_for_an_interval(tmp_path):
     st.close()
 
 
+def test_mineru_rate_ignores_rebuilds_and_crossref(tmp_path):
+    from paperparse.agentcli.library import Library
+
+    lib = Library(tmp_path / "h")
+    for i, meta in enumerate([{"seconds": 0.1, "timings": {"covers": 0.0}},  # rebuilt from a zip
+                              {"seconds": 90, "timings": {"mineru": 20.0, "repair": 0.0, "crossref": 60}},
+                              {"seconds": 30, "timings": {"mineru": 20.0}},
+                              {"seconds": 0.2}]):  # old record, rebuilt
+        d = tmp_path / f"d{i}"
+        d.mkdir()
+        (d / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+        lib.store.put_document({"id": f"d{i}", "slug": f"s{i}", "out_dir": str(d), "route": "mineru", "pages": 10})
+    assert lib.mineru_rate() == (2.0, 2)
+    lib.close()
+
+
+def test_printed_range_with_article_numbers():
+    from paperparse.exporters.markdown import printed_range
+
+    doc = Document(pages=[Page(1), Page(2, label="093302-1"), Page(3, label="093302-2")])
+    assert printed_range(doc) == "093302-1 to 093302-2"
+
+
 def test_convert_announces_mineru_time(capsys, tmp_path, monkeypatch):
     import pymupdf
 

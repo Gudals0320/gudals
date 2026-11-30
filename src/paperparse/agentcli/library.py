@@ -245,11 +245,16 @@ class Library:
             if rec.get("route") != "mineru" or not rec.get("pages"):
                 continue
             m = self.meta(rec)
-            s = m.get("seconds")
-            if isinstance(s, (int, float)) and s > 0:
-                s -= (m.get("timings") or {}).get("crossref", 0)  # network lookups are not GPU time
-                if s > 0:
-                    rates.append(s / rec["pages"])
+            t = m.get("timings")
+            if isinstance(t, dict):  # GPU time only: the MinerU batch share plus re-checks (no Crossref, no I/O)
+                if not t.get("mineru"):
+                    continue  # rebuilt from a stored MinerU zip: no MinerU run, says nothing about speed
+                s = t["mineru"] + t.get("repair", 0)
+            else:  # results from before timings were recorded
+                s = m.get("seconds")
+                if not isinstance(s, (int, float)) or s / rec["pages"] < 0.3:
+                    continue
+            rates.append(s / rec["pages"])
             if len(rates) >= last:
                 break
         if not rates:
