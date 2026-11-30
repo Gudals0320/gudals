@@ -299,6 +299,7 @@ def test_mdselect_reads_both_anchor_forms():
 def test_web_view_shows_printed_page():
     js = (Path(__file__).parents[1] / "src/paperparse/app/web/docview.js").read_text(encoding="utf-8")
     assert "인쇄 ' + lab" in js and "d.notes" in js
+    assert "spanPages.length > 1" in js  # '1쪽 → 1쪽에 걸침' (two columns of one page) is not shown
 
 
 # QA: AIP Publishing cover pages -------------------------------------------------------------
@@ -326,6 +327,82 @@ def test_non_cover_first_page_kept():
 
     assert not is_cover_text("Introduction. Articles you may be interested in reading are cited below.")
     assert is_cover_text("View Online Export Citation ... Articles You May Be Interested In ...")
+
+
+# QA: finished documents reach the library before the rest of the job ---------------------------
+
+ARXIV_HTML = Path("D:/workspace/parser/out/e2e/.cache/arxiv/2611.22461v1.html")
+
+
+@pytest.mark.skipif(not ARXIV_HTML.exists(), reason="cached arXiv HTML")
+def test_arxiv_doc_published_while_mineru_still_runs(tmp_path, monkeypatch):
+    import shutil
+
+    import pymupdf
+
+    from paperparse import mineru
+    from paperparse.errors import MinerUFailed
+    from paperparse.jobs.queue import JobQueue
+    from paperparse.jobs.store import Store
+
+    h = tmp_path / "home"
+    (h / "cache" / "arxiv").mkdir(parents=True)
+    shutil.copy2(ARXIV_HTML, h / "cache" / "arxiv" / ARXIV_HTML.name)
+    pdf = tmp_path / "plain.pdf"
+    d = pymupdf.open()
+    d.new_page().insert_text((72, 72), "Plain text.")
+    d.save(pdf)
+    d.close()
+    gate, started = threading.Event(), threading.Event()
+
+    def slow_mineru(*a, **k):
+        started.set()
+        gate.wait(30)
+        raise MinerUFailed("test: no MinerU")
+
+    monkeypatch.setattr(mineru, "run", slow_mineru)
+    st = Store(h / "paperparse.sqlite")
+    q = JobQueue(st, h)
+    seen = []
+    q.listeners.append(lambda kind, data: seen.append(kind) if kind == "document" else None)
+    job = st.create_job([{"kind": "arxiv", "value": ARXIV_HTML.stem}, {"kind": "pdf", "value": str(pdf)}],
+                        {"source": "auto", "fix": False})
+    t = threading.Thread(target=q._run, args=(st.claim(job["id"]),), daemon=True)
+    t.start()
+    try:
+        assert started.wait(30)
+        docs = st.list_documents()
+        assert len(docs) == 1 and docs[0]["route"] == "arxiv-html" and Path(docs[0]["out_dir"], "paper.md").exists()
+        assert seen == ["document"]  # indexed once, already
+    finally:
+        gate.set()
+        t.join(30)
+    final = st.get_job(job["id"])
+    assert final["status"] == "done" and final["error"]["code"] == "partial"
+    assert len(st.list_documents()) == 1 and seen == ["document"]  # not stored or indexed twice
+    st.close()
+
+
+def test_cli_takes_its_doc_as_soon_as_the_app_publishes_it(tmp_path):
+    from paperparse.agentcli.backend import Work
+    from paperparse.agentcli.library import Library
+
+    h = tmp_path / "home"
+    lib = Library(h)
+    job = lib.store.create_job([{"kind": "arxiv", "value": "2401.00001"}, {"kind": "pdf", "value": "x.pdf"}], {})
+    lib.store.claim(job["id"])
+    d = h / "docs" / "d1"
+    d.mkdir(parents=True)
+
+    def publish():
+        lib.store.put_document({"id": "d1", "slug": "a", "out_dir": str(d), "source": {"arxiv_id": "2401.00001"}})
+
+    threading.Timer(1.0, publish).start()
+    t0 = time.monotonic()
+    rec, final = Work(lib, quiet=True).wait_for_doc(job["id"], "arxiv:2401.00001", time.monotonic() + 20)
+    assert rec["id"] == "d1" and final is None and time.monotonic() - t0 < 10
+    assert lib.store.get_job(job["id"])["status"] == "running"  # the rest of the job goes on
+    lib.close()
 
 
 # A6: LaTeXML leftovers -------------------------------------------------------------------------

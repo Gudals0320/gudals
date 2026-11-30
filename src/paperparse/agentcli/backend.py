@@ -498,6 +498,29 @@ class Work:
                     return j
         return None
 
+    def wait_for_doc(self, jid: str, key: str | None, deadline: float | None) -> tuple[dict | None, dict | None]:
+        """Wait on another job that converts this input: (the document as soon as it is in the library, None), or
+        (None, the finished job) when the job ends first."""
+        with self._heartbeat() as hb:
+            self.hb, hb.job = hb, jid
+            try:
+                while True:
+                    job = self.lib.store.get_job(jid)
+                    if key:
+                        self.lib.backfill_keys()
+                        rec = self.lib.find(key)
+                        if rec is not None:
+                            return rec, None
+                    if job is None or job["status"] in ("done", "failed", "cancelled"):
+                        return None, job or {"id": jid, "status": "failed"}
+                    if deadline is not None and time.monotonic() > deadline:
+                        raise _timeout(jid)
+                    p = job.get("progress") or {}
+                    hb.feed({"stage": p.get("stage"), "message": "", "level": "debug", "data": p.get("mineru") or {}})
+                    time.sleep(1.0)
+            finally:
+                self.hb = None
+
     def follow(self, jid: str, deadline: float | None) -> dict:
         with self._heartbeat() as hb:
             self.hb, hb.job = hb, jid
@@ -656,7 +679,11 @@ def ensure(work: Work, raws: list[str], *, formats: list[str], source: str = "au
                 j = work.active_job(it)
                 if j is not None:
                     work.say(f"{it.raw}: following job {j['id']} that is already converting it")
-                    _assign([it], work.follow(j["id"], deadline), lib)
+                    rec, final = work.wait_for_doc(j["id"], it.key, deadline)
+                    if rec is not None:  # the app put it in the library before the rest of its job ended
+                        it.rec, it.job = rec, j["id"]
+                    else:
+                        _assign([it], final, lib)
                     if it.rec is not None:
                         it.cached = True
                 else:

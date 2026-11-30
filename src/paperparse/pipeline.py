@@ -439,8 +439,17 @@ def _mineru_doc(job: Job, zip_path: Path, sc: dict, out: Path, work: Path, optio
            doc=job.slug, result=job.result.to_dict())
 
 
+def _call_done(on_done, job: Job) -> None:
+    """문서 하나가 끝나면 바로 알린다(앱이 묶음 전체를 기다리지 않고 서재에 넣게). 알리는 쪽의 실패는 삼킨다."""
+    if on_done is not None and job.result.status == "ok":
+        try:
+            on_done(job.result)
+        except Exception:  # noqa: BLE001  끝에 한 번 더 넣으므로 결과는 잃지 않는다
+            traceback.print_exc()
+
+
 def run_pdf_batch(jobs: list[Job], out: Path, work: Path, options: Options, report: Reporter,
-                  tier: str = "standard") -> None:
+                  tier: str = "standard", on_done=None) -> None:
     """MinerU를 한 프로세스로 돌린다(PDF·그림 PDF는 standard, office는 flash)."""
     t0 = time.perf_counter()
 
@@ -480,6 +489,7 @@ def run_pdf_batch(jobs: list[Job], out: Path, work: Path, options: Options, repo
             _fail(j, out, e, report)
         except Exception as e:  # 문서 하나가 나머지를 막지 않게
             _fail(j, out, _internal(e), report)
+        _call_done(on_done, j)
 
 
 # 공개 함수 ----------------------------------------------------------------------------
@@ -498,8 +508,9 @@ def _options(options: Options | None, kw: dict) -> Options:
 
 
 def run(inputs: list[str], out: Path, options: Options | None = None, *, progress: ProgressFn | None = None,
-        **kw) -> list[DocResult]:
-    """입력들을 처리한다. kw는 Options 필드(source=, fix=, ocr_mode=, mineru_exe= 또는 exe=, cache=, formats=)."""
+        on_done=None, **kw) -> list[DocResult]:
+    """입력들을 처리한다. kw는 Options 필드(source=, fix=, ocr_mode=, mineru_exe= 또는 exe=, cache=, formats=).
+    on_done(DocResult): 문서 하나가 성공하면 바로 부른다(나머지가 도는 동안 out/<slug>를 옮겨도 된다)."""
     options = _options(options, kw)
     report = Reporter(progress)
     out = Path(out)
@@ -517,6 +528,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
             j.meta["input_kind"] = j.kind
         if j.kind == "latex":
             run_latex(j, out, work, options, report)
+            _call_done(on_done, j)
             continue
         if j.kind == "office":
             j.staged = work / "inputs" / f"{j.slug}{j.src.suffix.lower()}"
@@ -545,6 +557,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
                 continue
             if why is None:
                 report("done", doc=j.slug, current=n, total=len(jobs), result=j.result.to_dict())
+                _call_done(on_done, j)
                 continue
         if j.arxiv_id and (options.source == "latex" or (options.source == "auto" and options.arxiv_latex)):
             report("arxiv", f"{j.slug}: arXiv {j.arxiv_id} LaTeX 원본 시도", doc=j.slug, current=n, total=len(jobs))
@@ -557,6 +570,7 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
                 continue
             if why is None:
                 report("done", doc=j.slug, current=n, total=len(jobs), result=j.result.to_dict())
+                _call_done(on_done, j)
                 continue
         if options.source == "latex":
             err = why.to_dict() if why else ArxivUnavailable("arXiv ID가 없다").to_dict()
@@ -578,10 +592,10 @@ def run(inputs: list[str], out: Path, options: Options | None = None, *, progres
         pending.append(j)
     if office:
         report("mineru", f"MinerU(flash): 문서 {len(office)}개", total=len(office))
-        run_pdf_batch(office, out, work, options, report, tier="flash")
+        run_pdf_batch(office, out, work, options, report, tier="flash", on_done=on_done)
     if pending:
         report("mineru", f"MinerU: PDF {len(pending)}편", total=len(pending))
-        run_pdf_batch(pending, out, work, options, report)
+        run_pdf_batch(pending, out, work, options, report, on_done=on_done)
     results = [j.result for j in jobs]
     report("finish", level="debug", total=len(results), ok=sum(r.done for r in results))
     return results

@@ -217,7 +217,8 @@ export class DocView {
         const div = h('div', { class: 'blk t-' + b.type + (b.bbox ? ' has-box' : ''), 'data-id': b.id, id: 'blk-' + b.id,
           'data-page': pg || '', title: (TYPE_LABEL[b.type] || b.type) + (pg ? ' · ' + pg + '쪽' : '') + (b.source ? ' · ' + b.source : '') });
         div.innerHTML = renderBlock(b, ctx);
-        if (b.spans?.length > 1) div.append(h('span', { class: 'span-note' }, b.spans.map((s) => s.page + '쪽').join(' → ') + '에 걸침'));
+        const spanPages = [...new Set((b.spans || []).map((s) => s.page))];  // 같은 쪽의 두 단에 걸친 것은 표시하지 않는다
+        if (spanPages.length > 1) div.append(h('span', { class: 'span-note' }, spanPages.map((p) => p + '쪽').join(' → ') + '에 걸침'));
         if (this.issueBlocks?.has(b.id)) div.classList.add('has-issue');
         frag.append(div);
       }

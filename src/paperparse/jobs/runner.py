@@ -215,8 +215,22 @@ def run_job(job: dict, ctx: JobContext) -> dict:
     inputs = job["inputs"]
     pairs: list[tuple[pipeline.DocResult, Path | None]] = []
     plain = [i for i in inputs if i["kind"] in PLAIN_KINDS]
+    stored = ctx.data.setdefault("documents", [])
+    early: dict[str, dict] = {}  # slug → 문서 기록(끝나는 대로 서재에 넣은 것)
+
+    def on_done(r: pipeline.DocResult) -> None:
+        """묶음의 다른 문서(MinerU 등)를 기다리지 않고 끝난 문서를 바로 서재에 넣는다."""
+        if job.get("replace_doc") or ctx.publish is None:
+            return
+        ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
+        rec = _store_doc(r, None, out, ctx, opts)
+        early[r.slug] = rec
+        stored.append(rec)
+        ctx.publish(rec)
+
     if plain:
-        pairs += [(r, None) for r in pipeline.run([i["value"] for i in plain], out, options, progress=ctx.emit)]
+        pairs += [(r, None) for r in pipeline.run([i["value"] for i in plain], out, options, progress=ctx.emit,
+                                                  on_done=on_done)]
     used = {r.slug for r, _ in pairs}
     for z in (i for i in inputs if i["kind"] == "mineru_zip"):
         name = z.get("name") or Path(z.get("pdf") or z["value"]).stem
@@ -226,16 +240,17 @@ def run_job(job: dict, ctx: JobContext) -> dict:
         pairs.append((r, Path(z["value"])))
     docs: list[dict] = []
     ctx.data["partial"] = {"docs": docs}
-    stored = ctx.data.setdefault("documents", [])
     for r, zp in pairs:
         row = {"slug": r.slug, "input": r.input, "status": r.status, "route": r.route, "pages": r.pages}
         if r.status != "ok":
             row["error"] = r.error
             docs.append(row)
             continue
-        ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
-        rec = _store_doc(r, zp, out, ctx, opts)
-        stored.append(rec)
+        rec = early.get(r.slug)
+        if rec is None:
+            ctx.report("source", f"{r.slug}: 서재에 넣는 중", level="debug", doc=r.slug)
+            rec = _store_doc(r, zp, out, ctx, opts)
+            stored.append(rec)
         row.update(doc_id=rec["id"], title=rec["title"], tokens=r.tokens, counts=rec["counts"])
         docs.append(row)
     ok = [d for d in docs if d["status"] == "ok"]

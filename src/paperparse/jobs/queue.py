@@ -100,6 +100,7 @@ class JobContext:
     emit: Callable[[dict], None]
     cancelled: Callable[[], bool]
     data: dict = field(default_factory=dict)
+    publish: Callable[[dict], None] | None = None  # 문서 기록을 작업이 끝나기 전에 서재에 넣는다(끝난 문서부터)
 
     def report(self, stage: str, message: str = "", **kw) -> None:
         self.emit(make_event(stage, message, **kw))
@@ -255,7 +256,13 @@ class JobQueue:
             who = f"(pid {holder.get('pid')})" if holder else ""
             emit(make_event("gpu_wait", f"GPU를 다른 프로그램이 쓰는 중{who}: 끝나면 시작한다", holder=holder))
 
-        ctx = JobContext(job, self.home, self.home / "jobs" / jid, emit, cancelled)
+        published: set[str] = set()
+
+        def publish(rec: dict) -> None:
+            self._notify("document", self.store.put_document(rec))
+            published.add(rec["id"])
+
+        ctx = JobContext(job, self.home, self.home / "jobs" / jid, emit, cancelled, publish=publish)
         gpu.set_hooks(on_wait, cancelled)
         status, result, error = "failed", None, None
         try:
@@ -277,6 +284,8 @@ class JobQueue:
             with self.cond:
                 self._cancel.discard(jid)
         for rec in ctx.data.get("documents", []):  # runner가 서재 폴더에 옮긴 문서(취소돼도 이미 옮긴 것)
+            if rec["id"] in published:
+                continue
             try:
                 self._notify("document", self.store.put_document(rec))
             except Exception:  # noqa: BLE001
