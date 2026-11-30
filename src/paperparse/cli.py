@@ -11,7 +11,8 @@ from .errors import PaperparseError
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="paperparse", description="논문 PDF → AI가 읽기 싼 Markdown")
+    ap = argparse.ArgumentParser(prog="paperparse", description="논문 PDF → AI가 읽기 싼 Markdown",
+                                 epilog="웹앱: paperparse serve [--host 127.0.0.1] [--port 8765] [--open]")
     ap.add_argument("inputs", nargs="*", help="PDF 파일, PDF가 든 폴더, arXiv ID 또는 URL")
     ap.add_argument("-o", "--out", type=Path, help="출력 폴더(논문마다 하위 폴더)")
     ap.add_argument("--source", choices=["auto", "arxiv", "pdf"], default="auto",
@@ -84,6 +85,11 @@ def main(argv: list[str] | None = None) -> int:
             s.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["serve"]:  # 로컬 웹앱 서버
+        from .app.server import main as serve
+
+        return serve(argv[1:])
     ap = build_parser()
     a = ap.parse_args(argv)
     if a.list_formats:

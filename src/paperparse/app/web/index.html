@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paperparse — 논문을 Markdown으로</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="paperparse 처음 화면">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="2.5" width="13" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 7h6M7.5 10.5h6M7.5 14h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15 15.5l2.5 2.5 4-4.5" fill="none" stroke="#16a34a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>paperparse</span>
+  </a>
+  <nav class="tabs" aria-label="화면">
+    <a href="#/" data-tab="home">변환</a>
+    <a href="#/queue" data-tab="queue">대기열 <span class="badge" id="queue-badge" hidden></span></a>
+    <a href="#/library" data-tab="library">서재</a>
+  </nav>
+  <span class="spacer"></span>
+  <button class="status" id="status-btn" type="button">연결 중…</button>
+  <button class="btn ghost small" id="shutdown-btn" type="button" title="서버 끄기">끄기</button>
+</header>
+<div class="offline-banner" role="alert">서버와 연결이 끊겼습니다. 앱이 꺼졌다면 launch.vbs로 다시 켜세요.</div>
+<main id="view" class="view"></main>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<noscript>이 앱은 JavaScript가 필요합니다.</noscript>
+</body>
+</html>
