@@ -31,7 +31,7 @@ src/paperparse/
 ├ app/web/             빌드 없는 화면(ES 모듈) + vendor/(pdf.js, KaTeX, marked)
 ├ agentcli/            parse-cli: main(명령 → help --json 계약), contract(종료 코드·오류 code·hint), backend(서버 대기열+SSE 또는 제자리 실행, 같은 입력 잠금),
 │                      library(입력 열쇠 doc_keys, 형식 추가, -o 복사, 신뢰 요약), mdselect(쪽·절·목차·토큰 자르기), texts(help·guide)
-├ mineru.py arxiv.py latexml.py   외부 도구·원본 받기. mineru.run은 Popen으로 돌리며 몇 초마다 on_tick(경과, 끝난 쪽, 단계)을 부르고, 취소되면 프로세스 트리를 끝낸다
+├ mineru.py arxiv.py latexml.py   외부 도구·원본 받기. mineru.run은 Popen으로 돌리며 몇 초마다 on_tick(경과, 끝난 쪽, 단계)을 부르고, 취소되면 프로세스 트리를 끝낸다. Windows 경로 한도(260자) 때문에 mineru-kit은 짧은 임시 폴더에서 짧은 입력 이름(in0.pdf …)으로 돌리고, 결과 zip을 원래 입력에 다시 짝지어 돌려준다
 ├ pipeline.py          라이브러리 진입점: run(inputs, out, Options, progress, on_done=) · convert_mineru_zip(zip, out, pdf=…, input=원래 입력) → DocResult
 └ cli.py               paperparse 명령(pipeline 위의 얇은 껍데기, serve 포함)
 ```
