@@ -67,6 +67,13 @@ def overlap(ref: Counter, out: Counter) -> tuple[float, float]:
     return rec, prec
 
 
+def join_continued(prev: str, nxt: str) -> str:
+    """다음 쪽(단)으로 이어진 문단을 잇는다. 줄 끝 하이픈 뒤에 소문자가 오면 하이픈을 지운다."""
+    if re.search(r"[A-Za-z]-$", prev) and re.match(r"[a-z]", nxt):
+        return prev[:-1] + nxt
+    return prev + " " + nxt
+
+
 def slugify(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
     text = re.sub(r"[^\w.\-가-힣]+", "-", text).strip("-.")

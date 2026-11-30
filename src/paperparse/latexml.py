@@ -11,14 +11,12 @@ from dataclasses import dataclass, field
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
+from .errors import ConversionError, PandocMissing
+
 PANDOC_TO = ("markdown-raw_html-raw_attribute-fenced_divs-bracketed_spans-native_divs-native_spans"
              "-link_attributes-header_attributes-implicit_figures-smart-escaped_line_breaks")
 _HOLD = re.compile(r"PPHOLD\d{5}X")
 D = "$"
-
-
-class ConversionError(RuntimeError):
-    pass
 
 
 @dataclass
@@ -30,6 +28,8 @@ class Converted:
     figures: int = 0
     tables: int = 0
     equations: int = 0
+    body: str = ""  # 각주 정의를 붙이기 전의 본문
+    notes: list[tuple[str, str]] = field(default_factory=list)  # (번호, 글)
 
 
 def _unnest_text(m: re.Match) -> str:
@@ -191,7 +191,7 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
             for m in content.select("math"):
                 m.replace_with(_inline(m))
             text = _text(content)
-        notes.append(f"[^{n}]: {text}")
+        notes.append((n, text))
         note.replace_with(hold(f"[^{n}]"))
 
     # 표시 수식(식 번호 포함)
@@ -248,6 +248,8 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
                              capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     except subprocess.TimeoutExpired as e:
         raise ConversionError("pandoc 시간 초과") from e
+    except FileNotFoundError as e:
+        raise PandocMissing(f"pandoc을 찾을 수 없다(PATH에 pandoc 필요): {pandoc}") from e
     if res.returncode != 0:
         raise ConversionError("pandoc 실패: " + res.stderr[-300:])
     md = res.stdout
@@ -257,7 +259,9 @@ def convert(html: str, arxiv_id: str, *, pandoc: str = "pandoc", timeout: int = 
             break
         md = new
     md = tidy(md)
+    conv.body = md
+    conv.notes = notes
     if notes:
-        md += "\n" + "\n".join(notes) + "\n"
+        md += "\n" + "\n".join(f"[^{n}]: {t}" for n, t in notes) + "\n"
     conv.markdown = md
     return conv
