@@ -1,7 +1,8 @@
-// paperparse 앱: 화면 넷(변환, 대기열, 결과 보기, 서재). 빌드 없이 ES 모듈로.
+// paperparse 앱: 화면(변환, 대기열, 결과 보기, 서재·검색·인용 그래프, 설정). 빌드 없이 ES 모듈로.
 import { h, api, toast, confirmDialog, errorView, errorText, when, fullDate, num, duration,
   ROUTE_LABEL, STATUS_LABEL, DOC_STATUS } from './ui.js';
 import { DocView } from './docview.js';
+import { libraryView, searchView, graphView, settingsView } from './library.js';
 
 const view = document.getElementById('view');
 const state = { formats: null, settings: {}, jobs: [], sources: new Map(), highlight: null, current: null, health: null };
@@ -9,20 +10,44 @@ const state = { formats: null, settings: {}, jobs: [], sources: new Map(), highl
 // 길잡이(#/, #/queue, #/doc/<id>, #/library) -----------------------------------------
 function route() {
   const hash = location.hash.replace(/^#/, '') || '/';
-  const [, a, b] = hash.split('/');
+  const [path, qs] = hash.split('?');
+  const params = new URLSearchParams(qs || '');
+  const [, a, b] = path.split('/');
   state.current?.destroy?.();
   state.current = null;
   document.querySelectorAll('.tabs a').forEach((x) => x.classList.toggle('on', x.dataset.tab === (a || 'home') ||
-    (a === 'doc' && x.dataset.tab === 'library')));
+    (['doc', 'search', 'graph'].includes(a) && x.dataset.tab === 'library')));
+  const gs = document.getElementById('gsearch');
+  if (gs && a !== 'search') gs.value = '';
   view.textContent = '';
   view.className = 'view';
   if (!a) return homeView();
   if (a === 'queue') return queueView(b);
-  if (a === 'library') return libraryView();
-  if (a === 'doc' && b) { view.className = 'view wide'; state.current = new DocView(view, decodeURIComponent(b)); return state.current.load(); }
+  if (a === 'library') return libraryView(view, params);
+  if (a === 'search') return searchView(view, params);
+  if (a === 'graph') return graphView(view, params);
+  if (a === 'settings') return loadFormats().then((fmt) => settingsView(view, { formats: fmt, settings: state.settings, health: state.health, saveSettings }));
+  if (a === 'doc' && b) {
+    view.className = 'view wide';
+    state.current = new DocView(view, decodeURIComponent(b), { block: params.get('b'), page: +params.get('p') || null,
+      ref: params.has('r') ? +params.get('r') : null, q: params.get('q') || '', lookups: () => state.settings.network_lookups ?? state.health?.network_lookups });
+    return state.current.load();
+  }
   view.append(h('div', { class: 'empty' }, '없는 화면입니다. ', h('a', { href: '#/' }, '처음으로')));
 }
 window.addEventListener('hashchange', route);
+
+async function saveSettings(values) {
+  const s = await api('/api/settings', { method: 'PUT', json: values });
+  state.settings = s.settings || {};
+  return state.settings;
+}
+
+document.getElementById('gsearch-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = document.getElementById('gsearch').value.trim();
+  if (q) location.hash = '#/search?' + new URLSearchParams({ q });
+});
 
 // 상태(머리줄) --------------------------------------------------------------------
 async function pollHealth() {
@@ -65,7 +90,10 @@ document.getElementById('status-btn').addEventListener('click', () => {
       row('MinerU', hl.mineru.found ? hl.mineru.path : '찾지 못함 (PAPERPARSE_MINERU)', hl.mineru.found),
       row('pandoc', hl.pandoc.found ? hl.pandoc.path : '찾지 못함 (arXiv HTML 변환에 필요)', hl.pandoc.found),
       row('GPU', hl.gpu.locked ? '사용 중' + (hl.gpu.holder ? ' — pid ' + hl.gpu.holder.pid + ' ' + (hl.gpu.holder.what || '') : '') : '비어 있음'),
-      row('대기열', '대기 ' + hl.queue.queued + ' · 진행 ' + hl.queue.running + ' · 완료 ' + hl.queue.done + ' · 실패 ' + hl.queue.failed)),
+      row('대기열', '대기 ' + hl.queue.queued + ' · 진행 ' + hl.queue.running + ' · 완료 ' + hl.queue.done + ' · 실패 ' + hl.queue.failed),
+      hl.index ? row('서재 색인', '문서 ' + hl.index.docs + ' · 블록 ' + num(hl.index.rows) + ' · 참고문헌 ' + num(hl.index.refs) + ' · 서재 안 인용 ' + hl.index.cites) : null,
+      hl.watch ? row('감시 폴더', hl.watch.folders ? hl.watch.folders + '개 ' + (hl.watch.running ? '감시 중' : '멈춤') : '없음') : null,
+      row('네트워크 조회', hl.network_lookups ? '켬 (Crossref DOI 찾기)' : '끔')),
     h('div', { class: 'dlg-actions' }, h('button', { class: 'btn primary', onclick: () => dlg.close() }, '닫기'))));
   dlg.showModal();
 });
@@ -146,10 +174,16 @@ async function homeView() {
     go.textContent = n ? '변환 시작 (' + n + '편)' : '변환 시작';
   }
 
-  const fmtBoxes = fmt.formats.map((f) => h('label', { class: 'check card-check' },
-    h('input', { type: 'checkbox', name: 'formats', value: f.name, checked: chosen.has(f.name) }),
-    h('span', { class: 'cc-body' }, h('span', { class: 'cc-title' }, f.label, f.extension ? h('span', { class: 'ext' }, f.extension) : null),
-      f.description ? h('span', { class: 'cc-desc' }, f.description) : null)));
+  const fmtBoxes = fmt.formats.map((f) => {
+    const ok = f.available !== false;
+    const missingOpt = (f.optional_tools || []).filter((t) => f.tools_found && !f.tools_found[t]);
+    return h('label', { class: 'check card-check' + (ok ? '' : ' disabled'), title: f.when || '' },
+      h('input', { type: 'checkbox', name: 'formats', value: f.name, checked: ok && chosen.has(f.name), disabled: !ok }),
+      h('span', { class: 'cc-body' }, h('span', { class: 'cc-title' }, f.label, (f.extensions || [f.extension]).filter(Boolean).map((x) => h('span', { class: 'ext' }, x))),
+        f.description ? h('span', { class: 'cc-desc' }, f.description) : null,
+        !ok ? h('span', { class: 'cc-missing' }, '쓸 수 없음: ' + f.missing_tools.join(', ') + ' 이(가) 설치되어 있지 않습니다') : null,
+        ok && missingOpt.length ? h('span', { class: 'cc-note' }, missingOpt.join(', ') + ' 없음: 컴파일 확인은 건너뜁니다') : null));
+  });
 
   const sourceSel = h('select', { name: 'source' }, ['auto', 'arxiv', 'pdf'].map((v) =>
     h('option', { value: v, selected: (saved.source || 'auto') === v }, { auto: '자동 (arXiv HTML 먼저)', arxiv: 'arXiv HTML만', pdf: 'PDF만 (MinerU)' }[v])));
@@ -159,6 +193,8 @@ async function homeView() {
     h('option', { value: v, selected: (saved.ocr_mode || 'auto') === v }, { auto: '자동', txt: '글자층(txt)', ocr: 'OCR (스캔본)' }[v])));
   const fix = h('input', { type: 'checkbox', name: 'fix', checked: saved.fix !== false });
   const fetchPdf = h('input', { type: 'checkbox', name: 'fetch_pdf', checked: saved.fetch_pdf !== false });
+  const lookups = h('input', { type: 'checkbox', name: 'network_lookups', checked: state.settings.network_lookups ?? state.health?.network_lookups ?? true,
+    onchange: () => saveSettings({ network_lookups: lookups.checked }).catch(() => {}) });
 
   const go = h('button', { class: 'btn primary big', disabled: true, onclick: submit }, '변환 시작');
 
@@ -170,6 +206,7 @@ async function homeView() {
     const formats = [...document.querySelectorAll('input[name=formats]:checked')].map((x) => x.value);
     if (!formats.length) { err.append(errorView({ code: 'invalid_option', message: '출력 형식을 하나 이상 고르세요' })); return; }
     const opts = { formats, source: sourceSel.value, ocr_mode: ocrSel.value, fix: fix.checked, fetch_pdf: fetchPdf.checked };
+    fd.append('network_lookups', String(lookups.checked));
     fd.append('formats', formats.join(','));
     fd.append('source', opts.source); fd.append('ocr_mode', opts.ocr_mode);
     fd.append('fix', String(opts.fix)); fd.append('fetch_pdf', String(opts.fetch_pdf));
@@ -187,8 +224,8 @@ async function homeView() {
   }
 
   view.append(
-    h('section', { class: 'hero' }, h('h1', {}, '논문을 Markdown으로'),
-      h('p', {}, 'PDF나 arXiv 논문을 AI가 읽기 좋은 Markdown으로 바꿉니다. 수식은 LaTeX 그대로, 표·그림·참고문헌은 따로 정리합니다.')),
+    h('section', { class: 'hero' }, h('h1', {}, '논문 변환'),
+      h('p', {}, 'PDF나 arXiv 논문을 Markdown·LaTeX·Typst·HTML·Word·RAG 조각·BibTeX로 바꿉니다. 수식은 LaTeX 그대로, 표·그림·참고문헌은 따로 정리하고, 결과는 서재에서 찾아봅니다.')),
     h('div', { class: 'card' },
       drop, list,
       h('div', { class: 'or' }, h('span', {}, '또는 arXiv 논문')),
@@ -202,7 +239,8 @@ async function homeView() {
           h('label', { class: 'field' }, h('span', {}, 'MinerU OCR 모드'), ocrSel,
             h('div', { class: 'help' }, '자동이 보통 맞습니다. 스캔한 옛 논문은 OCR을 고르세요.')),
           h('label', { class: 'check' }, fix, h('span', {}, '깨진 표·반복·글자 누락을 찾으면 그 쪽만 다시 읽기 (GPU를 더 씁니다)')),
-          h('label', { class: 'check' }, fetchPdf, h('span', {}, 'arXiv 논문의 원문 PDF도 받아 두기 (결과 화면에서 나란히 보기)')))),
+          h('label', { class: 'check' }, fetchPdf, h('span', {}, 'arXiv 논문의 원문 PDF도 받아 두기 (결과 화면에서 나란히 보기)')),
+          h('label', { class: 'check' }, lookups, h('span', {}, '참고문헌 DOI 찾기 (Crossref, 인터넷) — ', h('a', { href: '#/settings' }, '설정'))))),
       err,
       h('div', { class: 'actions' }, go)),
     h('p', { class: 'foot-note' }, 'GPU(MinerU)는 한 번에 한 작업만 씁니다. arXiv HTML로 끝나는 논문은 GPU를 쓰지 않습니다.'));
@@ -256,6 +294,7 @@ function jobCard(job) {
     h('div', { class: 'job-head' },
       h('span', { class: 'badge-st s-' + st }, st === 'cancelling' ? '취소 중' : STATUS_LABEL[job.status]),
       h('span', { class: 'job-title' }, jobTitle(job)),
+      job.options?.watch ? h('span', { class: 'pill', title: '감시 폴더: ' + job.options.watch.path }, '감시 폴더') : null,
       h('span', { class: 'muted', title: fullDate(job.created) }, when(job.created)),
       h('span', { class: 'spacer' }), actions),
     job.status === 'running' || job.status === 'queued' ? bar : null,
@@ -359,49 +398,6 @@ function queueView(focus) {
   refreshQueue();
   clearInterval(queueTimer);
   queueTimer = setInterval(() => { if (location.hash.startsWith('#/queue')) refreshQueue(); else clearInterval(queueTimer); }, 4000);
-}
-
-// 서재 ----------------------------------------------------------------------------
-async function libraryView() {
-  const tbody = h('tbody');
-  const search = h('input', { type: 'search', class: 'search', placeholder: '제목으로 거르기', title: '본문 검색은 다음 판에서 들어옵니다', 'aria-label': '서재 거르기' });
-  const count = h('span', { class: 'muted' });
-  view.append(h('div', { class: 'page-head' }, h('h2', {}, '서재'), count, h('span', { class: 'spacer' }), search),
-    h('div', { class: 'card flush' }, h('table', { class: 'lib' },
-      h('thead', {}, h('tr', {}, h('th', {}, '제목'), h('th', { class: 'num' }, '쪽'), h('th', {}, '경로'),
-        h('th', { class: 'num' }, '토큰'), h('th', {}, '날짜'), h('th', { class: 'act' }, ''))), tbody)));
-  let docs = [];
-  const render = () => {
-    const q = search.value.trim().toLowerCase();
-    const shown = docs.filter((d) => !q || (d.title || '').toLowerCase().includes(q) || d.slug.toLowerCase().includes(q));
-    count.textContent = docs.length ? '문서 ' + docs.length + '개' : '';
-    tbody.textContent = '';
-    if (!docs.length) {
-      tbody.append(h('tr', {}, h('td', { colspan: 6, class: 'empty' }, '아직 변환한 문서가 없습니다. ', h('a', { href: '#/' }, 'PDF 넣기'))));
-      return;
-    }
-    for (const d of shown) {
-      tbody.append(h('tr', { class: 'clickable', onclick: (e) => { if (!e.target.closest('button,a')) location.hash = '#/doc/' + d.id; } },
-        h('td', { class: 'title' }, h('a', { href: '#/doc/' + d.id }, d.title || d.slug), h('div', { class: 'muted small' }, d.slug),
-          d.counts?.warnings ? h('span', { class: 'pill warn' }, '경고 ' + d.counts.warnings) : null),
-        h('td', { class: 'num' }, d.pages ?? '—'),
-        h('td', {}, h('span', { class: 'pill' }, ROUTE_LABEL[d.route] || d.route || '')),
-        h('td', { class: 'num' }, num(d.tokens?.paper)),
-        h('td', { class: 'date', title: '만든 날 ' + fullDate(d.created) + (d.updated ? '\n고친 날 ' + fullDate(d.updated) : '') }, when(d.updated || d.created)),
-        h('td', { class: 'act' },
-          h('button', { class: 'btn small', title: d.source?.mineru_zip ? '남겨 둔 MinerU 결과로 다시 만듭니다(GPU 없이)' : '원래 입력으로 다시 변환합니다',
-            onclick: () => rerunDoc(d) }, '다시 만들기'),
-          h('button', { class: 'btn small ghost danger-text', onclick: () => deleteDoc(d) }, '지우기'))));
-    }
-  };
-  search.addEventListener('input', render);
-  try { docs = (await api('/api/docs')).docs; } catch (e) { view.append(errorView(e)); }
-  render();
-  async function deleteDoc(d) {
-    if (!await confirmDialog({ title: '문서를 지울까요?', body: '"' + (d.title || d.slug) + '"의 변환 결과와 원문 사본을 지웁니다. 되돌릴 수 없습니다.', ok: '지우기', danger: true })) return;
-    try { await api('/api/docs/' + d.id, { method: 'DELETE' }); docs = docs.filter((x) => x.id !== d.id); render(); toast('지웠습니다'); }
-    catch (e) { toast(errorText(e) || e.message, 'bad'); }
-  }
 }
 
 export async function rerunDoc(d) {

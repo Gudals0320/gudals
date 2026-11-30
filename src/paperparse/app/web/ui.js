@@ -64,6 +64,11 @@ const ERROR_TEXT = {
   job_active: '아직 진행 중인 작업입니다.',
   no_pdf: '원문 PDF가 없습니다.',
   doc_busy: '이 문서를 다시 만드는 작업이 진행 중입니다.',
+  no_query: '찾을 낱말을 넣어 주세요.',
+  invalid_query: '검색어를 읽을 수 없습니다. 낱말이나 "구절"로 찾아 보세요.',
+  lookups_disabled: '네트워크 조회가 꺼져 있습니다. 설정에서 켜면 Crossref로 DOI를 찾습니다.',
+  no_document_json: '이 문서에는 document.json이 없어 참고문헌을 고칠 수 없습니다. 문서 JSON을 넣어 다시 만드세요.',
+  watch_not_found: '그 감시 폴더가 없습니다(이미 뺐을 수 있습니다).',
 };
 
 export function errorText(err) {

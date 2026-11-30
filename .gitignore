@@ -3,6 +3,6 @@
 .venv/
 results/
 out/
-library/
+/library/
 __pycache__/
 *.egg-info/

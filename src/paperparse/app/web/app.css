@@ -249,3 +249,84 @@ table.kv th { text-align: left; color: var(--muted); font-weight: 600; padding: 
 table.kv td { padding: 5px 0; word-break: break-all; }
 table.kv td.bad { color: var(--bad); }
 .shutdown { text-align: center; padding: 80px 20px; }
+
+/* M5: 머리줄 검색, 서재 도구, 검색 결과, 인용, 그래프, 설정 */
+.gsearch input { width: 220px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 14px; background: var(--bg); }
+.gsearch input:focus { outline: none; border-color: var(--accent); background: #fff; width: 280px; }
+.lib-tools { display: flex; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
+.lib-tools input.search { flex: 1; min-width: 240px; }
+.lib-tools select, .watch-form select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+.lib-hits { margin-bottom: 14px; padding: 14px 16px; }
+.hits-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.hit-group { padding: 8px 0; border-top: 1px solid var(--line2); }
+.hit-group:first-of-type { border-top: 0; }
+.hit-doc { display: flex; align-items: baseline; gap: 10px; font-weight: 600; margin-bottom: 4px; }
+.hit-doc .muted { white-space: nowrap; }
+.hit { display: block; padding: 6px 10px; border-radius: 8px; color: var(--text); }
+.hit:hover { background: var(--accent-2); text-decoration: none; }
+.hit-meta { display: flex; gap: 8px; align-items: center; font-size: 12.5px; margin-bottom: 2px; }
+.hit-path { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60ch; }
+.hit-snip { display: block; font-size: 14px; line-height: 1.5; }
+.hit-snip mark, mark.q { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
+.more { display: inline-block; margin: 4px 10px; }
+.search-form { display: flex; gap: 8px; margin-bottom: 10px; }
+.search-form input.search.big { flex: 1; font-size: 16px; padding: 9px 12px; }
+.chips-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 13.5px; }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.search-results { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 16px 14px; }
+.hits-count { padding: 6px 0; }
+.more-btn { margin-top: 10px; }
+.card-check.disabled { opacity: .55; cursor: not-allowed; }
+.cc-missing { display: block; color: var(--bad); font-size: 12.5px; margin-top: 2px; }
+.cc-note { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.cc-title .ext + .ext { margin-left: 4px; }
+.cites { border-bottom: 1px solid var(--line); padding: 10px 14px; background: #fbfcfd; max-height: 42%; overflow: auto; flex: none; }
+.cite-sec { margin-bottom: 8px; }
+.cite-sec ul { margin: 4px 0 0; padding-left: 18px; }
+.cite-sec li { margin: 3px 0; }
+.cite-sec .pill { margin-left: 6px; }
+.cite-ref { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cite-foot { display: flex; align-items: center; gap: 8px; }
+.btn.has { border-color: var(--accent); color: var(--accent); }
+.refs li.ref-hit { background: #fff7d6; border-radius: 4px; }
+.ref-id { font-size: 12px; margin-left: 4px; }
+.ref-lib { font-size: 12px; font-weight: 600; margin-left: 4px; }
+.graph-card { padding: 6px; overflow: hidden; }
+svg.graph { display: block; background: #fcfcfd; border-radius: 8px; cursor: grab; touch-action: none; }
+svg.graph .edge { stroke: #94a3b8; stroke-width: 1.6; }
+svg.graph .edge.via-doi { stroke: #2563eb; }
+svg.graph .edge.via-arxiv { stroke: #b91c1c; }
+svg.graph .edge.via-title { stroke: #64748b; stroke-dasharray: 5 3; }
+svg.graph .node circle { fill: #dbe5fb; stroke: var(--accent); stroke-width: 1.6; cursor: pointer; }
+svg.graph .node.lonely circle { fill: #eef0f3; stroke: #9aa3ad; }
+svg.graph .node.focus circle { fill: #fde68a; stroke: #b45309; stroke-width: 2.4; }
+svg.graph .node text { font-size: 12.5px; fill: var(--text); paint-order: stroke; stroke: #fff; stroke-width: 3px; pointer-events: none; }
+svg.graph .node:focus-visible circle { stroke-width: 3; }
+.graph-legend { padding: 6px 10px; display: flex; gap: 10px; align-items: center; }
+.lg::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid #64748b; margin-right: 4px; vertical-align: middle; }
+.lg-doi::before { border-color: #2563eb; } .lg-arxiv::before { border-color: #b91c1c; } .lg-title::before { border-top-style: dashed; }
+.sec.first { margin-top: 0; }
+.toggle { align-items: flex-start; }
+.watch-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.watch-folder { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.watch-folder.off { opacity: .65; }
+.watch-folder.missing { border-color: var(--bad); }
+.wf-head { display: flex; align-items: center; gap: 8px; }
+.wf-path { font-family: var(--mono); font-size: 13.5px; word-break: break-all; }
+.wf-stats { display: flex; gap: 10px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
+.wf-recent ul { margin: 4px 0 0; padding-left: 18px; }
+.watch-form { display: flex; flex-direction: column; gap: 10px; }
+.watch-form input.search.wide { width: 100%; }
+.fmt-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.fmt-inline .disabled { opacity: .5; }
+.activity { list-style: none; margin: 0; padding: 0; }
+.activity li { display: flex; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line2); font-size: 14px; }
+.activity li:first-child { border-top: 0; }
+.act-t { width: 70px; flex: none; font-size: 12.5px; }
+.act-msg { flex: 1; word-break: break-all; }
+.activity .k-failed .pill, .activity .k-error .pill { background: var(--bad-bg); color: var(--bad); }
+.activity .k-done .pill { background: var(--ok-bg); color: var(--ok); }
+.activity .k-duplicate .pill { background: var(--warn-bg); color: var(--warn); }
+.doc-body.no-pdf .content-pane { grid-column: 3; }  /* PDF 칸을 숨기면 결과 칸이 0폭 첫 칸에 놓이던 것 */
+.menu-list { max-height: 72vh; overflow: auto; }

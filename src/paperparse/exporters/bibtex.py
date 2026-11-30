@@ -189,11 +189,26 @@ def _bib(s: str) -> str:
     return "".join(out) + "}" * depth
 
 
+def from_extra(f: dict, r: Reference) -> dict:
+    """처리기(crossref)가 Reference.extra에 남긴 doi·arxiv_id를 항목에 넣고 어디서 왔는지(doi_source) 적는다."""
+    ex = r.extra or {}
+    via = (ex.get("resolved") or {}).get("via")
+    if f.get("doi"):
+        f["doi_source"] = "text"
+    elif ex.get("doi"):
+        f["doi"], f["doi_source"] = ex["doi"], via or "extra"
+        if (ex.get("resolved") or {}).get("score") is not None:
+            f["crossref_score"] = ex["resolved"]["score"]
+    if ex.get("arxiv_id") and not f.get("eprint"):
+        f["eprint"], f["archiveprefix"] = ex["arxiv_id"], "arXiv"
+    return f
+
+
 def entries(doc: Document, enrich: Callable[[dict, Reference], dict] | None = None) -> list[dict]:
     used: set[str] = set()
     out = []
     for n, r in enumerate(doc.references, 1):
-        f = parse(r)
+        f = from_extra(parse(r), r)
         for fn in list(ENRICHERS) + ([enrich] if enrich else []):
             f = fn(f, r) or f
         f["key"] = _key(f, used, n)
@@ -202,7 +217,7 @@ def entries(doc: Document, enrich: Callable[[dict, Reference], dict] | None = No
 
 
 FIELD_ORDER = ["author", "title", "booktitle", "journal", "howpublished", "year", "volume", "number", "pages", "doi",
-               "eprint", "archiveprefix", "url", "note", "confidence"]
+               "doi_source", "eprint", "archiveprefix", "url", "note", "confidence"]
 
 
 def to_bibtex(e: dict) -> str:
@@ -217,6 +232,8 @@ def to_bibtex(e: dict) -> str:
     for k in ("year", "volume", "number", "pages", "doi", "eprint", "archiveprefix", "url"):
         if e.get(k):
             fields[k] = e[k]
+    if e.get("doi") and e.get("doi_source") not in (None, "text"):
+        fields["doi_source"] = e["doi_source"]
     fields["note"] = e["raw"]
     fields["confidence"] = e["confidence"]
     lines = [f"@{t}{{{e['key']},"]

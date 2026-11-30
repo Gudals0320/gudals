@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>paperparse — 논문을 Markdown으로</title>
+<title>paperparse — 논문 변환·서재</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -19,8 +19,10 @@
     <a href="#/" data-tab="home">변환</a>
     <a href="#/queue" data-tab="queue">대기열 <span class="badge" id="queue-badge" hidden></span></a>
     <a href="#/library" data-tab="library">서재</a>
+    <a href="#/settings" data-tab="settings">설정</a>
   </nav>
   <span class="spacer"></span>
+  <form class="gsearch" id="gsearch-form" role="search"><input type="search" id="gsearch" placeholder="서재 검색" aria-label="서재 전체 검색" autocomplete="off"></form>
   <button class="status" id="status-btn" type="button">연결 중…</button>
   <button class="btn ghost small" id="shutdown-btn" type="button" title="서버 끄기">끄기</button>
 </header>

@@ -6,8 +6,15 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _paperparse_home(tmp_path_factory, monkeypatch):
-    """시험이 저장소의 library/(GPU 잠금, 서재)를 건드리지 않게."""
+    """시험이 저장소의 library/(GPU 잠금, 서재)를 건드리지 않게. 네트워크 조회(Crossref)는 기본 끄고, 실수로 부르면 실패."""
     monkeypatch.setenv("PAPERPARSE_HOME", str(tmp_path_factory.mktemp("pphome")))
+    monkeypatch.setenv("PAPERPARSE_OFFLINE", "1")
+    from paperparse.library import crossref
+
+    def no_network(url, timeout=20.0):
+        raise AssertionError(f"시험에서 네트워크를 쓰려 했다: {url}")
+
+    monkeypatch.setattr(crossref, "_http_get", no_network)
 
 
 def block(t, content="", **kw):
