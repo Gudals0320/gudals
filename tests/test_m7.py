@@ -247,6 +247,21 @@ def test_page_label_parsing():
         ["12", "12", "7", "3", "xii", "S3", "055032-3", None, None]
 
 
+def test_page_label_from_headers_and_footers():
+    from paperparse.importers.mineru_pdf import from_structured
+
+    sc = {"pages": [
+        {"page_idx": 0, "blocks": [block("header", "PHYSICS OF PLASMAS 22, 123503 (2015)"), block("text", "a"),
+                                   block("footer", "22, 123503-1")]},
+        {"page_idx": 1, "blocks": [block("header", "123503-2 Lee, Kim, and Chung"), block("text", "b")]},
+        {"page_idx": 2, "blocks": [block("header", "123503-3"), block("header", "Lee, Kim, and Chung"), block("text", "c"),
+                                   block("page_number", "77")]},
+        {"page_idx": 3, "blocks": [block("header", "IEEE TRANSACTIONS ON ELECTRON DEVICES, VOL. 70, NO. 2"),
+                                   block("text", "d")]}]}
+    doc = from_structured(sc)
+    assert [p.label for p in doc.pages] == ["123503-1", "123503-2", "77", None]  # a page_number block wins
+
+
 def test_assign_page_labels_offset_outliers_and_gaps():
     from paperparse.importers.mineru_pdf import assign_page_labels
 

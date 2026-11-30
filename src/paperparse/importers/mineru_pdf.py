@@ -40,6 +40,19 @@ def page_label(text: str) -> str | None:
     return None
 
 
+_EDGE_ARTICLE_PAGE = re.compile(r"^(\d{4,8}-\d{1,3})\b|\b(\d{4,8}-\d{1,3})$")
+
+
+def edge_label(text: str) -> str | None:
+    """머리글·바닥글에 섞인 쪽 번호: 글 전체가 쪽 번호이거나('5', '123503-4'), 앞·뒤에 논문 번호-쪽이 붙은 것
+    ('123503-2 Lee, Kim, and Chung', '22, 123503-1')."""
+    lab = page_label(text)
+    if lab:
+        return lab
+    m = _EDGE_ARTICLE_PAGE.search(inline(text))
+    return (m.group(1) or m.group(2)) if m else None
+
+
 def assign_page_labels(doc: Document, found: dict[int, str]) -> None:
     """찾은 인쇄 쪽 번호를 Page.label에 둔다. 숫자 번호는 'PDF 쪽 - 인쇄 쪽' 차이가 대부분과 같아야 한다(어긋난 것은 버림).
     같은 차이가 3쪽 이상이면 그 사이 번호 없는 쪽(장 첫 쪽 등)을 메운다(extra.label_inferred)."""
@@ -97,6 +110,7 @@ class _Builder:
         self.notes: list[Block] = []
         self.group = 0
         self.labels: dict[int, str] = {}  # PDF 쪽 → 인쇄된 쪽 번호(page_number 블록)
+        self.edge_labels: dict[int, str] = {}  # 머리글·바닥글에 섞인 쪽 번호(page_number 블록이 없는 쪽에만 쓴다)
 
     def block(self, type_: str, content: str = "", *, page: int, bbox=None, **kw) -> Block:
         return Block(type_, content, page=page, bbox=list(bbox) if bbox else None, source=self.source, **kw)
@@ -164,6 +178,10 @@ class _Builder:
                     lab = page_label(c)
                     if lab:
                         self.labels[pno] = lab
+                elif t in ("header", "footer") and pno not in self.edge_labels:
+                    lab = edge_label(c)
+                    if lab:
+                        self.edge_labels[pno] = lab
                 if t == "aside_text":
                     m = ARXIV_STAMP.search(c)
                     if m:
@@ -253,7 +271,7 @@ def from_structured(sc: dict, *, zip_path: Path | None = None, pdf: Path | None 
     for p in pages:
         bld.page(p)
     bld.flush_notes()
-    assign_page_labels(doc, bld.labels)
+    assign_page_labels(doc, {**bld.edge_labels, **bld.labels})
     return doc
 
 
