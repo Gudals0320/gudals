@@ -24,10 +24,12 @@ src/paperparse/
 ├ exporters/           markdown, document_json, latex(paper.tex), typst(paper.typ), html(paper.html+KaTeX), docx(pandoc),
 │                      json_chunks(chunks.jsonl), assets(figures.json·tables/*.csv), bibtex(references.bib)
 │                      공용: _inline(블록 글 → 노드), _texmath(LaTeX 수식 다듬기), _layout(읽는 차례·캡션·표 격자), _pandoc
-├ jobs/                store(SQLite: jobs·documents·settings, 다시 켤 때 running → failed/interrupted), queue(작업자 스레드 하나, 취소, 진행 알림), runner(작업 → pipeline → <home>/docs/<doc_id>)
+├ jobs/                store(SQLite: jobs·documents·settings·doc_keys(입력 열쇠 → 문서), claim(jid), 다시 켤 때 running → failed/interrupted), queue(작업자 스레드 하나, 취소, 진행 알림), runner(작업 → pipeline → <home>/docs/<doc_id>)
 ├ app/server.py        FastAPI: /api/jobs(events SSE·cancel·rerun), /api/docs(files·zip·pdf·rerun), formats, inputs, health, settings, shutdown
 ├ app/library_api.py   /api/search, /api/docs/{id}/citations, /api/docs/{id}/references/resolve, /api/graph, /api/library, /api/watch
 ├ app/web/             빌드 없는 화면(ES 모듈) + vendor/(pdf.js, KaTeX, marked)
+├ agentcli/            parse-cli: main(명령 → help --json 계약), contract(종료 코드·오류 code·hint), backend(서버 대기열+SSE 또는 제자리 실행, 같은 입력 잠금),
+│                      library(입력 열쇠 doc_keys, 형식 추가, -o 복사, 신뢰 요약), mdselect(쪽·절·목차·토큰 자르기), texts(help·guide)
 ├ mineru.py arxiv.py latexml.py   외부 도구·원본 받기
 ├ pipeline.py          라이브러리 진입점: run(inputs, out, Options, progress) · convert_mineru_zip(zip, out, pdf=…) → DocResult
 └ cli.py               paperparse 명령(pipeline 위의 얇은 껍데기, serve 포함)
@@ -38,7 +40,6 @@ src/paperparse/
 - 처리기 사슬: mineru = covers → repair → references, arxiv-html·latex·mineru-office = references(Options.processors로 바꾼다).
 - 입력기도 register("importer", label, kinds, extensions, description, when, tools, requires)로 등록한다(API `GET /api/inputs`, CLI `--list-inputs`).
 - 출력기는 Document만 읽고 register("exporter", name, label, extensions, description, when, tools, optional_tools, options)로 등록한다. 옵션은 Options.export_options({"latex": {"body_only": true}}). Crossref 보강은 bibtex.ENRICHERS 고리에 붙인다.
-- 이후 단계에 생길 것: parse-cli(AI 친화 명령).
 
 ## 앱
 
@@ -48,6 +49,13 @@ src/paperparse/
 - 문서 폴더 <home>/docs/<doc_id>/: 출력기 결과, meta.json, source/original.<ext>, source/mineru.zip.
 - 화면: 변환(끌어다 놓기·arXiv, 출력 형식, 고급 선택), 대기열(SSE 진행률, 취소, 다시 실행, 오류 code와 문장), 결과 보기(원문 PDF 쪽 ⇆ document.json 블록, 블록·bbox를 눌러 오가기, 검사 목록 → 쪽, 받기·zip·Markdown 복사), 서재(거르기·정렬·본문 검색·다시 만들기·지우기), 검색(#/search), 인용 그래프(#/graph, SVG), 설정(#/settings: 네트워크 조회, 감시 폴더). 결과 보기는 #/doc/<id>?b=<블록>&p=<쪽>&q=<검색어>로 그 블록에 간다.
 - 지킴: 127.0.0.1에만 묶고, Host가 localhost가 아니면 403, 다른 사이트 Origin의 쓰기 요청은 403. 실행 파일 경로는 API로 받지 않는다.
+
+## parse-cli
+
+- AI 에이전트용 명령. `parse-cli read <입력>`이 변환(서재 캐시)과 Markdown 출력을 한 번에 한다. 결과는 늘 서재에 남고 `-o`는 사본.
+- 앱 서버가 답하고 같은 서재를 열고 있으면 작업을 앱 대기열에 넣어 따라가고(SSE), 아니면 제자리에서 같은 GPU 잠금으로 돈다. 결과는 같다.
+- 종료 코드 0 ok · 1 일부 실패 · 2 사용/입력 오류 · 3 도구·환경 없음 · 4 GPU/서버 대기 시간 끝 · 5 내부 오류. 오류 JSON에는 code·message·hint.
+- 설치: `scripts/install_cli.ps1` → `%USERPROFILE%\.local\bin\parse-cli.cmd`(지우기 `-Uninstall`). 다른 프로젝트용 안내는 docs/AGENTS.md.
 
 ## 실행 환경
 

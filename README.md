@@ -4,6 +4,8 @@
 
 ## 사용
 
+AI 에이전트는 `parse-cli`를 쓴다: `parse-cli help`로 시작하고, `parse-cli read <PDF|arXiv ID>`가 변환(서재 캐시)과 Markdown 출력을 한 번에 한다. 설치 `scripts/install_cli.ps1`(지우기 `-Uninstall`), 다른 프로젝트에 붙일 안내는 [docs/AGENTS.md](docs/AGENTS.md). `parse-cli`는 앱이 켜져 있고 같은 서재를 열고 있으면 작업을 앱 대기열에 넣고, 아니면 제자리에서 같은 GPU 잠금으로 돈다.
+
 ```bash
 .envs/base/Scripts/paperparse <PDF | PDF 폴더 | arXiv ID/URL | DOCX·PPTX·XLSX | 그림 | LaTeX 원본>... -o out/
   --source auto|arxiv|latex|pdf   # auto(기본): arXiv HTML → arXiv LaTeX 원본 → MinerU
