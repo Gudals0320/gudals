@@ -5,8 +5,11 @@
 ## 사용
 
 ```bash
-.envs/base/Scripts/paperparse <PDF | PDF 폴더 | arXiv ID/URL>... -o out/
-  --source auto|arxiv|pdf   # auto(기본): arXiv HTML 먼저, 안 되면 MinerU
+.envs/base/Scripts/paperparse <PDF | PDF 폴더 | arXiv ID/URL | DOCX·PPTX·XLSX | 그림 | LaTeX 원본>... -o out/
+  --source auto|arxiv|latex|pdf   # auto(기본): arXiv HTML → arXiv LaTeX 원본 → MinerU
+  --no-arxiv-latex          # auto에서 arXiv LaTeX 원본을 건너뛴다
+  --crossref                # 참고문헌 DOI를 Crossref에서 찾는다(네트워크, 캐시)
+  --list-inputs [--json]    # 입력기와 받는 확장자
   --no-fix                  # 검사·경고만 하고 재처리는 하지 않는다
   --ocr-mode auto|txt|ocr   # MinerU OCR 모드(기본 auto)
   --formats markdown,document_json   # 출력기(기본 둘 다). all이면 모두: latex, typst, html, docx, json_chunks, assets, bibtex
@@ -14,6 +17,8 @@
   --list-formats [--json]            # 출력기와 설명, 필요한 도구가 있는지
   --json                    # 결과를 JSON으로 stdout(진행 글은 stderr). 입력 오류는 exit 2와 {"ok": false, "error": {"code", "message"}}
   --from-mineru-zip ZIP [--pdf PDF]  # MinerU 없이 이미 있는 MinerU zip에서 다시 만든다
+
+paperparse watch <폴더>... [-o 출력] [--formats …] [--recursive] [--once] [--json]   # 서버 없이 감시 폴더
 ```
 
 논문마다 `out/<slug>/`에 다음을 쓴다.
@@ -30,7 +35,7 @@
 | `paper.docx` | Word(docx, pandoc). 수식은 Word 수식 |
 | `chunks.jsonl` | RAG 조각(json_chunks). 절·문단 단위, 제목 경로·쪽·좌표·토큰 수 |
 | `figures.json`, `tables/` | 그림·표 자산(assets). 표는 CSV |
-| `references.bib` | 참고문헌 BibTeX(bibtex). 규칙 기반, 원문 note와 confidence |
+| `references.bib`, `references.json` | 참고문헌 BibTeX(bibtex). 규칙 기반, 원문 note와 confidence. Crossref로 찾은 DOI는 doi_source=crossref |
 | `meta.json` | 경로, 토큰 수, 쪽별 글자층 대조 점수, 찾은 문제·수정·경고 |
 | `structured_content.json` | MinerU 블록과 위치(MinerU 경로). 원문 좌표를 찾을 때 쓴다 |
 
@@ -38,9 +43,16 @@
 
 `launch.vbs`를 두 번 누르면 로컬 서버(`paperparse serve`, http://127.0.0.1:8765)를 켜고 브라우저를 연다. PDF를 끌어다 놓거나 arXiv ID/주소를 넣고 출력 형식을 골라 변환한다. 대기열에서 진행률을 보고, 결과 화면에서 원문 PDF와 변환 결과를 나란히 놓고 블록을 눌러 서로의 위치로 간다. 결과와 원문 사본은 `library/`(`PAPERPARSE_HOME`)에 남고, 서재에서 다시 만들기(남겨 둔 MinerU 결과로 GPU 없이)·지우기를 한다. 끄기는 화면 오른쪽 위 '끄기'. 명령으로는 `.envs/base/Scripts/paperparse serve [--port 8765] [--open]`, API는 JSON(`GET /api`에 목록). MinerU는 서버와 CLI가 `<PAPERPARSE_HOME>/gpu.lock`을 함께 잡아 한 번에 하나만 돈다.
 
+PDF 말고도 Word·PowerPoint·Excel, 그림, LaTeX 원본(.tex·zip·tar.gz)을 끌어다 놓을 수 있다(받는 형식은 `GET /api/inputs`). 서재에서 제목을 거르고 본문을 검색하며, 머리줄 검색은 서재 전체를 찾아 결과 화면의 그 블록과 원문 쪽으로 간다. 결과 화면의 '인용'은 서재 안에서 이 문서가 인용한·이 문서를 인용한 문서를, '인용 그래프'는 전체 관계를 보인다. '설정'에서 감시 폴더를 더하면 들어온 PDF를 변환하고(같은 PDF는 한 번만) 결과를 PDF 옆에도 복사할 수 있다. 'Crossref 참고문헌 DOI 찾기'는 기본으로 켜져 있다.
+
+### 다른 입력
+
+DOCX·PPTX·XLSX는 MinerU(flash, GPU 모델 없이)로 읽는다. 쪽은 문서·슬라이드·시트이고 Word 수식은 LaTeX로 나온다. 그림(PNG·JPG·TIFF·WebP)은 PDF로 감싸 MinerU(standard)로 읽어 결과 화면에서 원문과 블록이 이어진다. LaTeX 원본은 .tex 파일, 주 .tex가 있는 폴더, zip·tar.gz를 받고 옆에 같은 이름 PDF가 있으면 원문으로 쓴다(아무것도 실행하지 않는다).
+
 ## 동작
 
 1. **arXiv HTML**: 입력이 arXiv ID/URL이거나, PDF의 파일 이름 또는 첫 쪽 옆면 도장(`arXiv:… [cs.CV]`)에 ID가 있으면 `arxiv.org/html/<id>`를 받는다(캐시, 요청 사이 3초). 수식은 LaTeXML이 남긴 원본 LaTeX(`alttext`)와 식 번호, 표는 LaTeX 원본 구조, 참고문헌은 따로 모은다. LaTeXML 오류가 20개를 넘거나 PDF 글자층 낱말 회수율이 0.8 미만이면 버리고 2로 간다.
+   **arXiv LaTeX 원본**: HTML이 없거나 버려지면 `arxiv.org/e-print/<id>`(캐시)를 안전하게 풀어 pandoc으로 바꾼다. 식 번호·참조·참고문헌(.bbl)·그림 파일을 원본대로 담는다. PDF 글자층 회수율 0.85 미만이거나 표시 수식이 원본의 90% 미만이면 버리고 MinerU로 간다.
 2. **MinerU**: 남은 PDF를 `mineru-kit parse --tier standard -f zip` 한 번에 넣고(모델 적재 1회), `structured_content.json`에서 Markdown을 만든다. 쪽 번호·머리글·바닥글·arXiv 도장·출판사 표지(IOP)는 버린다.
 3. **검사와 재처리**(MinerU 경로)
    - 표 셀이 글자층의 겹친 글자로 깨졌다(`33××33,, 6644`): 그 쪽만 `--ocr-mode ocr`로 다시 돌려 위치가 맞는 표 블록으로 바꾼다.
@@ -87,6 +99,6 @@ pandoc이 PATH에 있어야 한다(arXiv HTML 변환, typst·docx 출력). LaTeX
 
 ## 한계
 
-- arXiv ID는 입력, 파일 이름, 첫 쪽 도장에서만 찾는다. 출판사판 PDF는 arXiv에 같은 논문이 있어도 MinerU로 간다.
+- arXiv ID는 입력, 파일 이름(tarball 포함), 첫 쪽 도장에서만 찾는다. 출판사판 PDF는 arXiv에 같은 논문이 있어도 MinerU로 간다.
 - arXiv HTML 경로의 그림은 내려받지 않고 arxiv.org 주소로 링크한다.
 - 재처리는 표 깨짐·반복·글자층 대조만 본다. 수식 오인식은 잡지 못한다(비교에서 손 정답 20개 중 19개 정확).
