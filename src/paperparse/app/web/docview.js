@@ -141,7 +141,7 @@ export class DocView {
     this.root.append(head, this.body);
     if (!this.info.has_pdf) {
       this.body.classList.add('no-pdf');
-      this.pdfEl.append(h('div', { class: 'empty' }, '원문 PDF가 없습니다', h('div', { class: 'muted small' }, 'arXiv HTML로만 만든 문서이거나 원문을 받지 못했습니다.')));
+      this.pdfEl.append(h('div', { class: 'empty' }, '원문 PDF가 없습니다', h('div', { class: 'muted small' }, 'arXiv HTML·LaTeX 원본·Office 문서로 만든 문서이거나 원문을 받지 못했습니다.')));
     } else {
       this.openPdf();
     }
@@ -168,7 +168,7 @@ export class DocView {
       if (this.sel) this.pdf.highlight(this.sel, { scroll: true });
       else if (this.opts.page) this.pdf.scrollToPage(this.opts.page);
       if (!this.hasBoxes()) {
-        this.pdfEl.prepend(h('div', { class: 'note' }, '이 문서(arXiv HTML 경로)에는 원문 위치 정보가 없어 블록과 PDF를 잇지 못합니다.'));
+        this.pdfEl.prepend(h('div', { class: 'note' }, '이 문서(arXiv HTML·LaTeX 원본 경로)에는 원문 위치 정보가 없어 블록과 PDF를 잇지 못합니다.'));
       }
     } catch (e) {
       this.pdfEl.textContent = '';

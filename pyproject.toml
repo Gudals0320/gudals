@@ -13,6 +13,8 @@ dependencies = [
   "fastapi>=0.110",
   "uvicorn>=0.29",
   "python-multipart>=0.0.9",
+  # 그림 입력: WebP·여러 쪽 TIFF를 PNG 쪽으로(MuPDF가 WebP를 못 읽는다)
+  "pillow>=10",
 ]
 
 [project.scripts]

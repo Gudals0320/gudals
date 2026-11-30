@@ -6,7 +6,7 @@ from paperparse.errors import InputNotFound, UnknownComponent, UnsupportedInput
 
 
 def test_components_registered():
-    assert registry.names("importer") == ["arxiv_html", "mineru_pdf"]
+    assert registry.names("importer") == ["arxiv_html", "image", "latex_source", "mineru_office", "mineru_pdf"]
     assert {"covers", "repair", "references"} <= set(registry.names("processor"))
     assert {"markdown", "document_json"} <= set(registry.names("exporter"))
     assert registry.importer("mineru_pdf").kinds == ("mineru_zip",)

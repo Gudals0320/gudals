@@ -83,6 +83,9 @@ body.offline .offline-banner { display: block; }
 .file-list li { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .ftype { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #fde8e8; color: #b42318; }
 .ftype.zip { background: #e8f0fe; color: var(--accent); }
+.ftype.doc { background: #e7f5ec; color: #1a7f37; }
+.ftype.img { background: #fff4e5; color: #9a5b00; }
+.ftype.tex { background: #f1ebfb; color: #6639ba; }
 .fname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fsize { color: var(--muted); font-size: 13px; }
 .or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin: 20px 0 10px; }
@@ -178,7 +181,7 @@ table.lib .act .btn { margin-left: 4px; }
 a.menu-item:hover { background: var(--line2); text-decoration: none; }
 .menu-item.strong { font-weight: 650; border-bottom: 1px solid var(--line2); margin-bottom: 4px; }
 .doc-body { flex: 1; display: grid; grid-template-columns: 46fr 6px 54fr; min-height: 0; }
-.doc-body.no-pdf { grid-template-columns: 0 0 1fr !important; }
+.doc-body.no-pdf { grid-template-columns: 1fr !important; }  /* 숨긴 원문 칸 자리에 결과 칸이 들어간다 */
 .doc-body.no-pdf .pdf-pane, .doc-body.no-pdf .splitter { display: none; }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .pane-tools { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: #fbfbfc; font-size: 13.5px; flex: none; min-height: 41px; }

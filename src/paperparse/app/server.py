@@ -6,7 +6,8 @@ API는 모두 JSON이고, 오류는 {"ok": false, "error": {"code", "message", "
   GET  /api                         끝점 목록
   GET  /api/health                  판, MinerU·pandoc 찾음, GPU 잠금, 대기열 수
   GET  /api/formats                 출력 형식(출력기 등록부)
-  POST /api/jobs                    작업 넣기: multipart(files=PDF·MinerU zip 여러 개, arxiv=ID/URL 줄마다,
+  GET  /api/inputs                  받는 입력(입력기 등록부: 종류, 확장자, 설명, 도구 유무)과 파일 고르기 accept 목록
+  POST /api/jobs                    작업 넣기: multipart(files=PDF·MinerU zip·DOCX·PPTX·XLSX·그림·LaTeX(.tex, zip, tar.gz) 여러 개, arxiv=ID/URL 줄마다,
                                     formats, source, fix, ocr_mode) 또는 JSON {"inputs": [...], "options": {...}}
   GET  /api/jobs[?status=&limit=]   작업 목록      GET /api/jobs/{id}   작업 하나
   GET  /api/jobs/{id}/events        진행 알림(SSE: job, progress, end)
@@ -47,6 +48,8 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__, gpu, mineru, pipeline
 from ..arxiv import parse_id
 from ..core.registry import exporter_info
+from .. import texsource
+from ..core.registry import IMAGE_EXTS, OFFICE_EXTS, TEX_EXTS, detect_input, exporter_info, importer_info, input_extensions, names
 from ..errors import InputNotFound, PaperparseError, UnsupportedInput
 from ..home import home as default_home
 from ..jobs.queue import STAGE_LABELS, JobQueue
@@ -55,7 +58,8 @@ from ..jobs.store import FINAL, Store, new_id, now
 
 WEB = Path(__file__).parent / "web"
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
-API_OPTIONS = ("formats", "source", "fix", "ocr_mode", "fetch_pdf", "network_lookups")
+API_OPTIONS = ("formats", "source", "fix", "ocr_mode", "fetch_pdf", "network_lookups", "arxiv_latex")
+FILE_KINDS = ("pdf", "mineru_zip", "office", "image", "latex")  # 파일로 받는 입력 종류
 MAX_UPLOAD = 512 * 1024 * 1024
 
 
@@ -233,7 +237,7 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
         for k in ("source", "ocr_mode"):
             if raw.get(k) not in (None, ""):
                 o[k] = str(raw[k])
-        for k in ("fix", "fetch_pdf", "network_lookups"):
+        for k in ("fix", "fetch_pdf", "network_lookups", "arxiv_latex"):
             if raw.get(k) not in (None, ""):
                 o[k] = _bool(raw[k])
         make_options(o, home)  # 검사만(InvalidOption, UnknownComponent → 400)
@@ -257,8 +261,16 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             p = Path(value)
             if not p.exists():
                 raise InputNotFound(f"입력 파일이 없다: {value}", input=value)
-            kind = kind or ("mineru_zip" if p.suffix.lower() == ".zip" else "pdf")
-            if kind == "pdf":
+            if kind is None:
+                kind = detect_input(value).kind  # 입력 종류를 모르면 등록부가 판별(UnsupportedInput → 400)
+                if kind == "pdf_dir":
+                    raise UnsupportedInput(f"폴더는 LaTeX 원본 폴더만 받는다(PDF는 파일로): {value}", input=value)
+            if kind in ("office", "image", "latex"):
+                got = detect_input(value).kind
+                if got != kind:
+                    raise UnsupportedInput(f"{kind} 입력이 아니다({got}): {value}", input=value, kind=kind)
+                out.append({"kind": kind, "value": str(p.resolve()), "name": it.get("name") or p.name})
+            elif kind == "pdf":
                 if p.suffix.lower() != ".pdf" or not p.is_file():
                     raise UnsupportedInput(f"PDF 파일이 아니다: {value}", input=value)
                 out.append({"kind": "pdf", "value": str(p.resolve()), "name": it.get("name") or p.name})
@@ -270,7 +282,8 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
                 out.append({"kind": "mineru_zip", "value": str(p.resolve()), "name": it.get("name") or p.stem,
                             "pdf": str(Path(pdf).resolve()) if pdf else None})
             else:
-                raise ApiError(400, "unsupported_input", f"입력 종류는 pdf|arxiv|mineru_zip: {kind}", kind=kind)
+                raise ApiError(400, "unsupported_input", f"입력 종류는 pdf|arxiv|mineru_zip|office|image|latex: {kind}",
+                               kind=kind)
         return out
 
     async def form_inputs(form) -> tuple[list[dict], dict]:
@@ -281,6 +294,7 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
         inputs: list[dict] = []
         updir = home / "uploads" / new_id("u")
         saved: list[Path] = []
+        kinds: dict[Path, str] = {}
         try:
             for f in files:
                 name = safe_name(f.filename)
@@ -297,11 +311,13 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
                             raise ApiError(413, "upload_too_large", f"파일이 너무 크다(512MB 넘음): {f.filename}")
                         fh.write(chunk)
                 saved.append(dest)
-                _check_upload(dest, f.filename)
+                kinds[dest] = _check_upload(dest, f.filename)
             pdfs = {p.stem: p for p in saved if p.suffix.lower() == ".pdf"}
             paired = set()
             for p in saved:
-                if p.suffix.lower() == ".zip":  # 같은 이름의 PDF를 함께 올리면 원문으로 짝짓는다
+                if kinds[p] in ("office", "image", "latex"):
+                    inputs.append({"kind": kinds[p], "value": str(p), "name": p.name})
+                elif kinds[p] == "mineru_zip":  # 같은 이름의 PDF를 함께 올리면 원문으로 짝짓는다
                     pdf = pdfs.get(p.stem)
                     if pdf:
                         paired.add(pdf)
@@ -324,7 +340,8 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             raise
         return inputs, opts
 
-    def _check_upload(path: Path, original: str) -> None:
+    def _check_upload(path: Path, original: str) -> str:
+        """올린 파일의 내용을 확인하고 입력 종류를 돌려준다(pdf, mineru_zip, office, image, latex)."""
         suf = path.suffix.lower()
         if suf == ".pdf":
             with open(path, "rb") as fh:
@@ -346,10 +363,36 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
             if bad:
                 raise ApiError(400, "unsupported_input", f"PDF를 열 수 없다(깨진 파일이거나 PDF가 아님): {original}",
                                input=original)
-        elif suf == ".zip":
+            return "pdf"
+        if suf == ".zip":
+            if texsource.is_latex_zip(path):
+                return "latex"
             _check_zip(path, original)
-        else:
-            raise ApiError(400, "unsupported_input", f"PDF나 MinerU 결과 zip만 올릴 수 있다: {original}", input=original)
+            return "mineru_zip"
+        if suf in OFFICE_EXTS:
+            try:
+                with zipfile.ZipFile(path) as zf:
+                    ok = "[Content_Types].xml" in zf.namelist()
+            except zipfile.BadZipFile:
+                ok = False
+            if not ok:
+                raise ApiError(400, "unsupported_input", f"Office 파일이 아니다(깨졌거나 옛 형식): {original}", input=original)
+            return "office"
+        if suf in IMAGE_EXTS:
+            with open(path, "rb") as fh:
+                head = fh.read(16)
+            sigs = (b"\x89PNG", b"\xff\xd8\xff", b"II*\x00", b"MM\x00*", b"BM", b"GIF8")
+            if not (head.startswith(sigs) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")):
+                raise ApiError(400, "unsupported_input", f"그림 파일이 아니다(내용이 맞지 않음): {original}", input=original)
+            return "image"
+        if suf in TEX_EXTS:
+            return "latex"
+        if texsource.archive_name(path.name):
+            if texsource.is_latex_archive(path):
+                return "latex"
+            raise ApiError(400, "unsupported_input", f"LaTeX가 든 묶음이 아니다: {original}", input=original)
+        raise ApiError(400, "unsupported_input",
+                       f"올릴 수 없는 파일 형식: {original} (받는 것: {', '.join(input_extensions())})", input=original)
 
     def _check_zip(path: Path, original: str) -> None:
         try:
@@ -386,6 +429,13 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
     @app.get("/api/formats")
     def api_formats():
         return {"formats": formats(), "default": list(pipeline.DEFAULT_FORMATS)}
+
+    @app.get("/api/inputs")
+    def inputs_info():
+        """입력기 등록부. accept는 파일 고르기 창에 쓰는 확장자 목록."""
+        return {"importers": importer_info(), "accept": input_extensions(),
+                "kinds": {"pdf": "PDF", "arxiv": "arXiv", "mineru_zip": "MinerU zip", "office": "Office 문서",
+                          "image": "그림", "latex": "LaTeX 원본"}}
 
     @app.post("/api/jobs", status_code=201)
     async def create_job(request: Request):
@@ -562,6 +612,13 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
         elif mode == "input":
             if src.get("arxiv_id") and opts.get("source") != "pdf" and (doc.get("route") == "arxiv-html" or not pdf.exists()):
                 inputs = [{"kind": "arxiv", "value": src["arxiv_id"], "name": src["arxiv_id"]}]
+            elif src.get("original") and src.get("input_kind") and (d / src["original"]).is_file():
+                orig = d / src["original"]
+                updir = home / "uploads" / new_id("u")
+                updir.mkdir(parents=True)
+                copy = updir / (safe_name(doc["slug"]) + orig.name[len("original"):])
+                shutil.copy2(orig, copy)
+                inputs = [{"kind": src["input_kind"], "value": str(copy), "name": copy.name}]
             elif pdf.exists():
                 updir = home / "uploads" / new_id("u")
                 updir.mkdir(parents=True)

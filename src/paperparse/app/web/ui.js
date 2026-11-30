@@ -131,6 +131,6 @@ export function duration(a, b) {
   return Math.floor(s / 60) + '분 ' + Math.round(s % 60) + '초';
 }
 
-export const ROUTE_LABEL = { 'arxiv-html': 'arXiv HTML', mineru: 'MinerU(PDF)' };
+export const ROUTE_LABEL = { 'arxiv-html': 'arXiv HTML', mineru: 'MinerU(PDF)', latex: 'LaTeX 원본', 'mineru-office': 'MinerU(Office)' };
 export const STATUS_LABEL = { queued: '대기 중', running: '진행 중', done: '완료', failed: '실패', cancelled: '취소됨' };
 export const DOC_STATUS = { pending: '대기', running: '진행 중', ok: '완료', failed: '실패' };

@@ -45,7 +45,7 @@ class Client:
         self.delay = delay
         self._last = 0.0
 
-    def _get(self, url: str) -> bytes | None:
+    def _get(self, url: str, max_bytes: int = 200 * 1024 * 1024) -> bytes | None:
         wait = self._last + self.delay - time.monotonic()
         if wait > 0:
             time.sleep(wait)
@@ -53,11 +53,14 @@ class Client:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
-                return r.read()
+                data = r.read(max_bytes + 1)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
             raise
+        if len(data) > max_bytes:
+            raise ValueError(f"받은 파일이 너무 크다(>{max_bytes // 2**20}MB): {url}")
+        return data
 
     def html(self, arxiv_id: str) -> str | None:
         path = self.cache / "arxiv" / (arxiv_id.replace("/", "_") + ".html")
@@ -81,3 +84,17 @@ class Client:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         return path
+
+    def eprint(self, arxiv_id: str) -> Path | None:
+        """arXiv e-print(저자가 올린 LaTeX 원본 묶음, 보통 tar.gz). 캐시 <cache>/arxiv/<id>.src. PDF만 있으면 None.
+        받은 묶음은 풀지 않는다(texsource.unpack이 안전하게 푼다)."""
+        path = self.cache / "arxiv" / (arxiv_id.replace("/", "_") + ".src")
+        if not path.exists():
+            data = self._get(f"https://arxiv.org/e-print/{arxiv_id}")
+            if not data:
+                return None
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+        return None if head.startswith(b"%PDF") else path

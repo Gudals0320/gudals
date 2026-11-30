@@ -62,6 +62,12 @@ class ConversionError(PaperparseError):
     code = "arxiv_conversion_failed"
 
 
+class LatexConversionFailed(ConversionError):
+    """LaTeX 원본(arXiv e-print, 로컬 .tex) 변환 실패."""
+
+    code = "latex_conversion_failed"
+
+
 class PandocMissing(ConversionError):
     code = "pandoc_missing"
 
@@ -74,4 +80,5 @@ class SchemaError(PaperparseError):
 
 ERROR_CODES = sorted({c.code for c in (PaperparseError, InputNotFound, UnsupportedInput, InvalidOption, UnknownComponent,
                                         MinerUFailed, MinerUOutputInvalid, ArxivUnavailable, ConversionError, PandocMissing,
+                                        LatexConversionFailed,
                                         SchemaError)} | {"internal_error"})
