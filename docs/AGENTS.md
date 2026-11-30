@@ -37,3 +37,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install_cli.ps1 -Uni
 
 The shim runs `.envs\base\Scripts\python.exe -X utf8 -m paperparse.agentcli`. `-BinDir` and `-Python` pick other places;
 an existing `parse-cli.cmd` the script did not write is never replaced (unless `-Force`).
+- Long PDF conversions print the expected time first and a progress line on stderr every 15 s. Page anchors are PDF page indexes; `<!-- p.N printed=M -->` gives the journal's printed page M to cite.
+- `parse-cli status X` gives verdict ok/check with reasons; notes are informational; it also works while X is still converting.
