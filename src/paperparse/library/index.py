@@ -138,8 +138,9 @@ class LibraryIndex:
         self.db = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None, timeout=15)
         self.db.row_factory = sqlite3.Row
         with self._lock:
-            self.db.execute("PRAGMA journal_mode=WAL")
-            self.db.executescript(SCHEMA)
+            from ..jobs.store import open_wal
+
+            open_wal(self.db, SCHEMA)
 
     def close(self) -> None:
         with self._lock:

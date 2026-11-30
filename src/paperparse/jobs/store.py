@@ -4,6 +4,8 @@
            error {code, message}, result(JSON: docs 목록), progress(JSON: 마지막 진행 상태), rerun_of, replace_doc.
 문서(document): id, slug, title, route, pages, tokens, out_dir, source_input, created, … (변환에 성공한 논문 하나)
 설정(settings): key → JSON 값.
+문서 열쇠(doc_keys): 입력 열쇠(sha256:<hex> 원문 파일, arxiv:<id>, tree:<hex> LaTeX 폴더, doc:<id> 훑었다는 표시) → 문서.
+  parse-cli가 같은 입력을 다시 바꾸지 않고 서재에서 찾는 데 쓴다.
 
 프로세스가 죽을 때 running이던 작업은 다음에 열 때 failed(code "interrupted")가 된다(다시 실행할 수 있다).
 """
@@ -33,6 +35,8 @@ CREATE TABLE IF NOT EXISTS documents (
   source TEXT, outputs TEXT, counts TEXT, options TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS doc_keys (key TEXT NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (key, doc));
+CREATE INDEX IF NOT EXISTS doc_keys_doc ON doc_keys(doc);
 """
 
 _JOB_JSON = ("inputs", "options", "result", "progress")
@@ -45,6 +49,22 @@ def now() -> str:
 
 def new_id(prefix: str) -> str:
     return prefix + secrets.token_hex(5)
+
+
+def open_wal(db: sqlite3.Connection, schema: str, tries: int = 100) -> None:
+    """WAL로 바꾸고 표를 만든다. 새 파일을 두 프로세스가 동시에 열면 journal_mode 전환이 busy 대기 없이 'database is locked'를
+    내므로 잠깐씩 다시 해 본다(parse-cli 여럿, 서버와 CLI)."""
+    import time
+
+    for i in range(tries):
+        try:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(schema)
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or i == tries - 1:
+                raise
+            time.sleep(0.05)
 
 
 def _dumps(v: Any) -> str | None:
@@ -63,8 +83,7 @@ class Store:
         self.db = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         with self._lock:
-            self.db.execute("PRAGMA journal_mode=WAL")
-            self.db.executescript(SCHEMA)
+            open_wal(self.db, SCHEMA)
 
     def close(self) -> None:
         with self._lock:
@@ -121,6 +140,15 @@ class Store:
             self.db.execute("UPDATE jobs SET status = 'running', started = ? WHERE id = ? AND status = 'queued'",
                             (now(), row["id"]))
             return self.get_job(row["id"])
+
+    def claim(self, jid: str) -> dict | None:
+        """이 queued 작업을 running으로 바꿔 돌려준다(다른 프로세스가 먼저 가져갔으면 None)."""
+        with self._lock:
+            cur = self.db.execute("UPDATE jobs SET status = 'running', started = ? WHERE id = ? AND status = 'queued'",
+                                  (now(), jid))
+            if cur.rowcount != 1:
+                return None
+        return self.get_job(jid)
 
     def set_progress(self, jid: str, progress: dict) -> None:
         self._q("UPDATE jobs SET progress = ? WHERE id = ?", (_dumps(progress), jid))
@@ -195,7 +223,25 @@ class Store:
 
     def delete_document(self, did: str) -> bool:
         with self._lock:
+            self.db.execute("DELETE FROM doc_keys WHERE doc = ?", (did,))
             return self.db.execute("DELETE FROM documents WHERE id = ?", (did,)).rowcount == 1
+
+    # 문서 열쇠(같은 입력 찾기) -------------------------------------------------
+    def add_doc_keys(self, did: str, keys: list[str]) -> None:
+        with self._lock:
+            self.db.executemany("INSERT OR IGNORE INTO doc_keys (key, doc) VALUES (?, ?)",
+                                [(k, did) for k in keys if k])
+
+    def docs_for_key(self, key: str, *, prefix: bool = False) -> list[str]:
+        if prefix:
+            esc = key.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self._q("SELECT DISTINCT doc FROM doc_keys WHERE key LIKE ? ESCAPE '\\'", (esc + "%",))
+        else:
+            rows = self._q("SELECT doc FROM doc_keys WHERE key = ?", (key,))
+        return [r["doc"] for r in rows]
+
+    def keyed_docs(self) -> set[str]:
+        return {r["doc"] for r in self._q("SELECT DISTINCT doc FROM doc_keys WHERE key LIKE 'doc:%'")}
 
     # 설정 ------------------------------------------------------------------
     def settings(self) -> dict:

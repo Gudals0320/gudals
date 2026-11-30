@@ -8,7 +8,7 @@ API는 모두 JSON이고, 오류는 {"ok": false, "error": {"code", "message", "
   GET  /api/formats                 출력 형식(출력기 등록부)
   GET  /api/inputs                  받는 입력(입력기 등록부: 종류, 확장자, 설명, 도구 유무)과 파일 고르기 accept 목록
   POST /api/jobs                    작업 넣기: multipart(files=PDF·MinerU zip·DOCX·PPTX·XLSX·그림·LaTeX(.tex, zip, tar.gz) 여러 개, arxiv=ID/URL 줄마다,
-                                    formats, source, fix, ocr_mode) 또는 JSON {"inputs": [...], "options": {...}}
+                                    formats, source, fix, ocr_mode) 또는 JSON {"inputs": [...], "options": {...}, "replace_doc"?}
   GET  /api/jobs[?status=&limit=]   작업 목록      GET /api/jobs/{id}   작업 하나
   GET  /api/jobs/{id}/events        진행 알림(SSE: job, progress, end)
   POST /api/jobs/{id}/cancel        취소           POST /api/jobs/{id}/rerun   같은 입력으로 다시
@@ -447,14 +447,23 @@ def create_app(home: Path | None = None, *, runner=None, start_worker: bool = Tr
                 raise ApiError(400, "bad_request", "JSON을 읽을 수 없다") from None
             inputs = json_inputs(body.get("inputs") or [])
             opts = parse_options(body.get("options") or {})
+            replace = body.get("replace_doc")  # 이 문서를 새 결과로 바꾼다(parse-cli --force)
+            if replace is not None:
+                doc_or_404(str(replace))
+                if len(inputs) != 1:
+                    raise ApiError(400, "invalid_option", "replace_doc은 입력 하나와 함께 쓴다", option="replace_doc")
+                kw = {"replace_doc": str(replace)}
+            else:
+                kw = {}
         else:
             form = await request.form()
             inputs, opts = await form_inputs(form)
+            kw = {}
         if not inputs:
             raise ApiError(400, "no_input", "PDF 파일이나 arXiv ID를 하나 이상 넣어 주세요")
         if "network_lookups" not in opts and lookups_enabled():
             opts["network_lookups"] = True
-        return queue.submit(inputs, opts)
+        return queue.submit(inputs, opts, **kw)
 
     @app.get("/api/jobs")
     def list_jobs(status: str | None = None, limit: int = 200):
