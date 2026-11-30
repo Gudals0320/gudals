@@ -1,6 +1,7 @@
 """작업 저장소·대기열·GPU 잠금: 가짜 runner로(파이프라인·GPU 없이)."""
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -180,6 +181,67 @@ def test_mineru_run_holds_gpu_lock(tmp_path, monkeypatch):
     pdf.write_bytes(b"%PDF")
     mineru.run([pdf], tmp_path / "m", exe=tmp_path / "mineru-kit.exe")
     assert seen["locked"] is True and not gpu.state()["locked"]
+
+
+def test_mineru_run_stages_long_names(tmp_path, monkeypatch):
+    """긴 파일 이름·깊은 작업 폴더라도 짧은 임시 폴더에서 짧은 이름(in0.pdf …)으로 mineru-kit을 돌리고(Windows 경로 한도),
+    결과 zip은 outdir로 옮겨 원래 경로를 열쇠로 돌려준다."""
+    from paperparse import mineru
+
+    seen = {}
+
+    class FakePopen:  # mineru-kit처럼: 하나면 -o가 zip 경로, 여럿이면 폴더 안 <입력 stem>.zip
+        def __init__(self, cmd, **kw):
+            i = cmd.index("-o")
+            seen["inputs"], out = cmd[2:i], Path(cmd[i + 1])
+            seen["work"] = out.parent if out.suffix == ".zip" else out
+            for s in seen["inputs"]:
+                assert Path(s).exists()
+                z = out if out.suffix == ".zip" else out / f"{Path(s).stem}.zip"
+                z.write_bytes(b"PK" + Path(s).read_bytes())
+
+        def wait(self, timeout=None):
+            return 0
+
+    monkeypatch.setattr(mineru.subprocess, "Popen", FakePopen)
+    long_a = tmp_path / ("Thermal stability and performance trade-offs " * 3 + "a.pdf")
+    long_b = tmp_path / ("Hybrid nanofluids in plate heat exchangers " * 3 + "b.pdf")
+    long_a.write_bytes(b"%PDF a")
+    long_b.write_bytes(b"%PDF b")
+    out = tmp_path / ("deep-work-folder-" * 6) / "fix-ocr"
+
+    got = mineru.run([long_a], out, exe=tmp_path / "mineru-kit.exe")
+    assert [Path(s).name for s in seen["inputs"]] == ["in0.pdf"]
+    assert len(str(seen["work"])) < len(str(out))  # mineru-kit은 outdir가 아닌 짧은 임시 폴더에서 돈다
+    assert list(got) == [long_a] and got[long_a] == out / "in0.zip" and got[long_a].read_bytes() == b"PK%PDF a"
+    assert not seen["work"].exists()  # 임시 폴더는 지운다
+
+    got = mineru.run([long_a, long_b], out, exe=tmp_path / "mineru-kit.exe")
+    assert [Path(s).name for s in seen["inputs"]] == ["in0.pdf", "in1.pdf"]
+    assert got[long_a].read_bytes() == b"PK%PDF a" and got[long_b].read_bytes() == b"PK%PDF b"
+    assert not seen["work"].exists() and (out / "mineru.log").exists()
+    assert long_a.exists() and long_b.exists()
+
+
+def test_mineru_run_ignores_stale_zip(tmp_path, monkeypatch):
+    """앞 실행이 남긴 in0.zip을 결과로 잡지 않는다(이번 실행이 실패하면 실패)."""
+    from paperparse import mineru
+
+    class FakePopen:
+        def __init__(self, cmd, **kw):
+            pass
+
+        def wait(self, timeout=None):
+            return 1
+
+    monkeypatch.setattr(mineru.subprocess, "Popen", FakePopen)
+    out = tmp_path / "m"
+    out.mkdir()
+    (out / "in0.zip").write_bytes(b"PK old")
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF")
+    with pytest.raises(mineru.MinerUError):
+        mineru.run([pdf], out, exe=tmp_path / "mineru-kit.exe")
 
 
 def test_mineru_run_ticks_and_kills_on_cancel(tmp_path, monkeypatch):
